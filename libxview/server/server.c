@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.80 2026/11/24 22:50:39 dra Exp $";
+static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.82 2026/11/28 17:07:38 dra Exp $";
 #endif
 #endif
 
@@ -10,22 +10,17 @@ static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.
  *	file for terms of the license.
  */
 
-#include <sys/types.h>
 #include <sys/stat.h>
-#include <sys/time.h>
 #include <sys/param.h>
 #include <sys/utsname.h>
 #include <dirent.h>
 #include <math.h>
 #include <netdb.h>
-#include <stdio.h>
-#include <string.h>
-#include <langinfo.h>
+/* #include <langinfo.h> */
 #include <ctype.h>
 #include <pwd.h>
 #include <xview/win_input.h>
-#include <xview/win_struct.h>
-#include <xview_private/ntfy.h>
+#include <xview/cms.h>
 #include <xview_private/ndet.h>
 #include <xview/notify.h>
 #include <xview/win_notify.h>
@@ -35,19 +30,12 @@ static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.
 #include <xview/permprop.h>
 #include <xview/icon.h>
 #include <xview/openmenu.h>
-#include <xview/win_notify.h>
 #include <xview/help.h>
-#include <X11/Xlib.h>
 #include <X11/Xlibint.h>
 #include <xview_private/portable.h>
-#include <xview_private/svr_atom.h>
 #include <xview_private/svr_impl.h>
-#include <xview_private/draw_impl.h>
 #include <xview_private/win_info.h>
-#include <xview_private/xv_color.h>
-#include <X11/Xutil.h>
 #include <X11/Xatom.h>
-#include <X11/Xresource.h>
 #include <dlfcn.h>
 
 #define	LIB_LOCALE	"/lib/locale/"
@@ -1031,6 +1019,7 @@ static void server_initialize_atoms(Server_info *server)
 		"TEXT",
 		"TIMESTAMP",
 		"UTF8_STRING",
+		"CALENDAR",
 		"WM_CHANGE_STATE",
 		"WM_COLORMAP_WINDOWS",
 		"WM_DELETE_WINDOW",
