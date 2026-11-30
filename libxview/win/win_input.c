@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)win_input.c 20.208 93/06/28 DRA: $Id: win_input.c,v 4.77 2026/11/21 15:51:14 dra Exp $";
+static char     sccsid[] = "@(#)win_input.c 20.208 93/06/28 DRA: $Id: win_input.c,v 4.79 2026/11/29 22:35:07 dra Exp $";
 #endif
 #endif
 
@@ -1719,8 +1719,32 @@ static int xevent_to_event(Display *display, XEvent *xevent, Event *event,
 				temp_rect1.r_left = xevent->xconfigure.x;
 				temp_rect1.r_top = xevent->xconfigure.y;
 
-				if ((Bool) xv_get(window, WIN_TOP_LEVEL) == TRUE)
+				if ((Bool) xv_get(window, WIN_TOP_LEVEL) == TRUE) {
+					/* beware of reparenting window managers */
+					if (xevent->xconfigure.send_event) {
+						/* everything OK, x and y are root coordinates */
+						/* olwm nd windowmaker send these after EVERY move
+						 * or resize, other window managers send synthetic
+						 * event ONLY when the top left corner has changed.
+						 * mwm and icewm do not even that.
+						 * openbox and xfwm4 (XFCE) do it.
+						 */
+					}
+					else {
+						Rect oldrect;
+
+						/* x and y are relative to the parent (some
+						 * WM frame.... shouldn't we assume that the
+						 * position (x and y) have not been changed - and
+						 * IF they have been changed, we shall receive a
+						 * synthetic event afterwards....
+						 */
+						window_get_cache_rect(window, &oldrect);
+						temp_rect1.r_left = oldrect.r_left;
+						temp_rect1.r_top = oldrect.r_top;
+					}
 					window_update_cache_rect(window, &temp_rect1);
+				}
 
 				event_set_id(event, WIN_RESIZE);
 				break;
