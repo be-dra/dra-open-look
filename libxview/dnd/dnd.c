@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.69 2026/11/26 16:58:41 dra Exp $ ";
+static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.72 2026/11/30 17:06:57 dra Exp $ ";
 #endif
 #endif
 
@@ -127,7 +127,7 @@ typedef struct dnd_info {
     struct timeval	 timeout;
     DndSiteRects	*siteRects;
     unsigned int	 numSites;
-	int              contains_xdnd;
+	int              rects_contain_xdnd;
     int			 lastSiteIndex;
     int			 eventSiteIndex;
 	Atom         *basic_data_atoms;
@@ -145,6 +145,7 @@ typedef struct dnd_info {
 #else /* NO_XDND */
 
 	Selection_owner xdnd_owner;
+	Window last_xdnd_toplevel;
 	int xdnd_used_version;
 	char xdnd_last_status_was_accept;
 	char was_xterm;
@@ -206,22 +207,29 @@ static void note_dsdm_reply(Selection_requestor sr, Atom target, Atom type,
 	Xv_server srv = XV_SERVER_FROM_WINDOW(win);
 	Dnd_info *dnd = (Dnd_info *)xv_get(sr, XV_KEY_DATA, dnd_key);
 
+	if (target == xv_get(srv, SERVER_ATOM, "MULTIPLE")) {
+		dnd->eventSiteIndex = DND_NO_SITE;
+		dnd->siteRects = NULL;
+		return;
+	}
+
 	if (target == xv_get(srv, SERVER_ATOM, "_SUN_DRAGDROP_SITE_RECTS")) {
+		dnd->eventSiteIndex = DND_NO_SITE;
 		if (length == SEL_ERROR) {
 			dnd->siteRects = NULL;
 			return;
 		}
 		dnd->numSites = length / (sizeof(DndSiteRects) / sizeof(long));
 		dnd->lastSiteIndex = DND_NO_SITE;
-		dnd->eventSiteIndex = DND_NO_SITE;
 		dnd->siteRects = (DndSiteRects *)value;
+		return;
 	}
-	else if (target == xv_get(srv, SERVER_ATOM, "_DRA_DRAGDROP_XDND_AWARE")) {
+	if (target == xv_get(srv, SERVER_ATOM, "_DRA_DRAGDROP_XDND_AWARE")) {
 		if (length == SEL_ERROR) {
 			dnd->siteRects = NULL;
 			return;
 		}
-		dnd->contains_xdnd = TRUE;
+		dnd->rects_contain_xdnd = TRUE;
 		xv_free(value);
 	}
 }
@@ -235,7 +243,7 @@ static int contact_dsdm(Dnd_info *dnd)
 	Xv_screen screen = XV_SCREEN_FROM_WINDOW(owner);
 	Selection_requestor selreq = xv_get(screen, SCREEN_DSDM_REQUESTOR);
 
-	dnd->contains_xdnd = FALSE;
+	dnd->rects_contain_xdnd = FALSE;
 	xv_set(selreq,
 				SEL_REPLY_PROC, note_dsdm_reply,
 				XV_KEY_DATA, dnd_key, dnd,
@@ -637,6 +645,83 @@ static int SendPreviewEvent(Dnd_info *dnd, DndSiteRects *sit, int subtype,
 	}
 }
 
+static int ConstructSiteList(Display *dpy, Window dest_window, long *prop,
+		Dnd_site_desc **dsite, unsigned int *nsites)
+{
+	long *data;
+	unsigned int i, j;
+	Dnd_site_desc *drop_site;
+
+	data = prop;
+	(void)*data++;	/* Version Number */
+
+	*nsites = (int)*data++;
+
+	drop_site = (Dnd_site_desc *) xv_calloc(*nsites,
+								(unsigned)sizeof(Dnd_site_desc));
+
+	for (i = 0; i < *nsites; i++) {
+		drop_site[i].window = (Window) * data++;
+		drop_site[i].site_id = (long)*data++;
+		drop_site[i].flags = (unsigned long)*data++;	/* flags */
+		if (*data++ == DND_RECT_SITE) {
+			drop_site[i].nrects = (int)*data++;
+			drop_site[i].rect = (DndRect *) xv_calloc(drop_site[i].nrects,
+					(unsigned)sizeof(DndRect));
+			for (j = 0; j < drop_site[i].nrects; j++) {
+				drop_site[i].rect[j].x = (int)*data++;
+				drop_site[i].rect[j].y = (int)*data++;
+				drop_site[i].rect[j].w = (unsigned int)*data++;
+				drop_site[i].rect[j].h = (unsigned int)*data++;
+			}
+		}
+		else {	/* DND_WINDOW_SITE */
+			drop_site[i].nrects = (int)*data++;
+			drop_site[i].rect = (DndRect *) xv_calloc(drop_site[i].nrects,
+					(unsigned)sizeof(DndRect));
+			for (j = 0; j < drop_site[i].nrects; j++) {
+				Window root, xid;
+				int x, y;
+				unsigned int w, h;
+				unsigned int bw, depth;
+
+				xid = (Window)*data++;
+				if (!XGetGeometry(dpy, xid, &root, &x, &y, &w,
+										&h, &bw, &depth)) {
+					/* XXX: Handle Bad Window */
+					/* XXX: Skip it for now */
+					drop_site[i].rect[j].x = 0;
+					drop_site[i].rect[j].y = 0;
+					drop_site[i].rect[j].w = 100;
+					drop_site[i].rect[j].h = 100;
+				}
+				else {
+					int dstX, dstY;
+					Window child;
+
+					/* Window coords must be in coord space of top level
+					 * window.
+					 */
+					SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", *data, dest_window));
+					if (!XTranslateCoordinates(dpy, xid,
+									dest_window, 0, 0, &dstX, &dstY, &child)) {
+						/* Different Screens */
+						break;
+					}
+					else {
+						drop_site[i].rect[j].x = dstX;
+						drop_site[i].rect[j].y = dstY;
+						drop_site[i].rect[j].w = w + 2 * bw;	/*Includes border */
+						drop_site[i].rect[j].h = h + 2 * bw;
+					}
+				}
+			}
+		}
+	}
+	*dsite = drop_site;
+	return (DND_SUCCEEDED);
+}
+
 static int SendDndEvent(Dnd_info *dnd, DndMsgType type, int subtype,
 							XButtonEvent *ev)
 {
@@ -822,19 +907,95 @@ static int SendDndEvent(Dnd_info *dnd, DndMsgType type, int subtype,
 	return DndSendEvent(ev->display, &cM, debugname);
 }
 
+static int FindDropSite(Dnd_info *dnd, Dnd_site_desc *dsl, /* drop site list */
+						unsigned int nsites, Dnd_site_desc *site)
+{
+	int i, j;
+
+	for (i = 0; i < nsites; i++) {
+		for (j = 0; j < dsl[i].nrects; j++) {
+			if (DND_POINT_IN_RECT(&dsl[i].rect[j], dnd->drop_target_x,
+							dnd->drop_target_y)) {
+				site->window = dsl[i].window;
+				site->site_id = dsl[i].site_id;
+				site->flags = dsl[i].flags;
+				return (True);
+			}
+		}
+	}
+	return (False);
+}
+
+/* DND_HACK begin */
+static Window FindLeafWindow(XButtonEvent *ev)
+{
+	Display *dpy = ev->display;
+	Window srcXid = ev->window, dstXid = ev->root;
+	int srcX = ev->x, srcY = ev->y, dstX, dstY;
+	Window child;
+
+	do {
+		SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", srcXid, dstXid));
+		if (!XTranslateCoordinates(dpy, srcXid, dstXid, srcX, srcY, &dstX,
+						&dstY, &child))
+			return (DND_ERROR);	/* Different Screens !! */
+
+		if (!child)
+			break;
+
+		srcXid = dstXid;
+		dstXid = child;
+		srcX = dstX;
+		srcY = dstY;
+	} while (child);
+
+	return (dstXid);
+}
+
+static int IsV2App(Display *dpy, Window window, Dnd_info *dnd, XButtonEvent *ev)
+{
+	Atom type;
+	int format;
+	unsigned long nitems, remain;
+	unsigned char *data;
+	Atom v2_app = xv_get(XV_SERVER_FROM_WINDOW(dnd->parent),
+									SERVER_ATOM, "_XVIEW_V2_APP");
+
+	if (!window)
+		return DND_ILLEGAL_TARGET;
+
+	if (XGetWindowProperty(dpy, window, v2_app, 0L, 1L, False, AnyPropertyType,
+						&type, &format, &nitems, &remain, &data) != Success)
+	{
+		return DND_ERROR;
+	}
+	else if (type == None) {
+		return DND_ILLEGAL_TARGET;
+	}
+	else {
+		dnd->dropSite.site_id = 0;
+		dnd->dropSite.window = FindLeafWindow(ev);
+		dnd->is_old = True;
+		XFree((char *)data);
+		return DND_SUCCEEDED;
+	}
+}
+/* DND_HACK end */
+
 
 static int send_preview_event(Dnd_info *dnd, int siteindex, XEvent *e)
 {
+	Display *dpy;
+	Window child, srcXid, dstXid;
+	int srcX, srcY, dstX, dstY, window_count;
+	long *interest_prop;
 	int oldsiteindex = dnd->eventSiteIndex;
 	int reject = FALSE;
+	int check_for_properties = 0;
 
 	SERVERTRACE((TLXDND+20, "%s: evsi=%d siteindex=%d\n", __FUNCTION__,
 								oldsiteindex, siteindex));
-	if (e->type != ButtonPress 
-		&& e->type != ButtonRelease
-		&& e->type != MotionNotify
-		&& e->type != KeyRelease  /* wegen ACTION_STOP */
-		)
+	if (e->type != MotionNotify && e->type != KeyRelease)  /* ACTION_STOP */
 	{
 		fprintf(stderr, "%s-%d: unexpected event type %d in send_preview_event\n",
 				__FILE__, __LINE__, e->type);
@@ -859,8 +1020,8 @@ static int send_preview_event(Dnd_info *dnd, int siteindex, XEvent *e)
 			SERVERTRACE((200, "senderflags %x    dsflags %x, reject=%d\n",
 				dnd->current_senderflags, curflags & ALL_DATAFLAGS, reject));
 			UpdateGrabCursor(dnd, EnterNotify, reject, e->xmotion.time);
+			return DND_SUCCEEDED;
 		}
-		return DND_SUCCEEDED;
 	}
 	else if (oldsiteindex != siteindex) {
 		/* Tell the old site goodbye */
@@ -903,18 +1064,184 @@ static int send_preview_event(Dnd_info *dnd, int siteindex, XEvent *e)
 	}
 
 	/* if we come here, we have several possibilities: */
-	/* first: we have a 'full featured' olwm */
-	if (dnd->contains_xdnd) {
+	/* ***FIRST: we have a 'full featured' olwm */
+	if (dnd->rects_contain_xdnd) {
 		/* then we are over the root window or some non-dnd-window */
 		return DND_SUCCEEDED;
 	}
 
-	/* otherwise: we must be aware that there are drop sites of any kind:
-	 * XdndAware or _SUN_DRAGDROP_INTEREST
+	/* now we must do quite a lot of work ourselves.
+	 * The dsdm functionality is really a good idea...
 	 */
-	fprintf(stderr, "%s-%d: INCOMPLETE: NOT YET IMPLEMENTED\n",
-						__FILE__, __LINE__);
-	return DND_SUCCEEDED;
+
+	if (dnd->siteRects) {
+		/* ***SECOND: we have received an answer on _SUN_DRAGDROP_SITE_RECTS,
+		 *            but this has probably been an olwm that knows nothing
+		 *            about XdndAware
+		 */
+		check_for_properties = 1; /* only XdndAware */
+	}
+	else {
+		/* ***OTHERWISE: we must be aware that there are drop sites of any
+		 *               kind: XdndAware or _SUN_DRAGDROP_INTEREST
+		 */
+		check_for_properties = 2; /* XdndAware, _SUN_DRAGDROP_INTEREST */
+	}
+
+	dpy = e->xany.display;
+	srcXid = e->xmotion.root;
+	dstXid = e->xmotion.root;
+	srcX = e->xmotion.x_root;
+	srcY = e->xmotion.y_root;
+	window_count = 0;
+	interest_prop = NULL;
+
+	do {
+		SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", srcXid, dstXid));
+		if (!XTranslateCoordinates(dpy, srcXid, dstXid, srcX, srcY, &dstX,
+						&dstY, &child))
+			return DND_ERROR;	/* Different Screens !! */
+
+		srcXid = dstXid;
+		dstXid = child;
+		srcX = dstX;
+		srcY = dstY;
+
+		/* If this is the first time through the loop and child == NULL
+		 * meaning there are no mapped childern of the root, assume it
+		 * is a root window drop.  This of course won't work if someone
+		 * is using a virtual window manager.
+		 */
+		if (!window_count && !child) {
+			if (None != dnd->last_xdnd_toplevel) {
+				send_xdnd_leave(dpy, dnd->last_xdnd_toplevel, dnd,
+												e->xmotion.time);
+				dnd->last_xdnd_toplevel = None;
+			}
+			return DND_ROOT;
+		}
+
+		window_count++;
+
+		if (child) {
+			Atom *atoms;
+			int i, count;
+			Atom type;
+			int format;
+			unsigned long nitems, remain;
+			unsigned char *data;
+			int is_toplevel = FALSE;
+			int have_intrst = FALSE;
+			int have_xdnd = FALSE;
+
+			/* which properties do we have on that child? */
+			if ((atoms = XListProperties(dpy, child, &count))) {
+				for (i = 0; i < count; i++) {
+					if (atoms[i] == dnd->atom[WMSTATE]) is_toplevel = TRUE;
+					else if (atoms[i] == dnd->atom[INTEREST]) have_intrst =TRUE;
+					else if (atoms[i] == dnd->atom[XdndAware]) have_xdnd =TRUE;
+				}
+
+				XFree(atoms);
+				if (! is_toplevel) continue;
+			}
+			else {
+				/* no properties at all... */
+				continue;
+			}
+
+			/* which properties are we interested in ? */
+			if (check_for_properties >= 2 && have_intrst) {
+				if (XGetWindowProperty(dpy, child, dnd->atom[INTEREST], 0L,
+							65535L, False, AnyPropertyType, &type, &format,
+							&nitems, &remain, &data)
+					!= Success) {
+					return DND_ERROR;
+				}
+				if (type == None) return DND_ERROR;
+
+				/* Remember the last interest property we
+				 * see on our way out to the WM_STATE prop.
+				 */
+				if (interest_prop)
+					XFree((char *)interest_prop);
+				interest_prop = (long *)data;
+
+				if (None != dnd->last_xdnd_toplevel) {
+					send_xdnd_leave(dpy, dnd->last_xdnd_toplevel, dnd,
+												e->xmotion.time);
+					dnd->last_xdnd_toplevel = None;
+				}
+				/* now, having seen WM_STATE and _SUN_DRAGDROP_INTEREST,
+				 * it's safe to jump out of this loop.
+				 */
+				break;
+			}
+
+			if (check_for_properties >= 1) {
+				if (have_xdnd) {
+					if (child == dnd->last_xdnd_toplevel) {
+						send_xdnd_position(dnd, child, &e->xmotion);
+					}
+					else if (None != dnd->last_xdnd_toplevel) {
+						send_xdnd_leave(dpy, dnd->last_xdnd_toplevel, dnd,
+														e->xmotion.time);
+						send_xdnd_enter(dnd, child, &e->xmotion,
+										XDND_MY_VERSION);
+						send_xdnd_position(dnd, child, &e->xmotion);
+					}
+					else {
+						send_xdnd_enter(dnd, child, &e->xmotion,
+										XDND_MY_VERSION);
+						send_xdnd_position(dnd, child, &e->xmotion);
+					}
+					dnd->last_xdnd_toplevel = child;
+				}
+				else {
+					if (None != dnd->last_xdnd_toplevel) {
+						send_xdnd_leave(dpy, dnd->last_xdnd_toplevel, dnd,
+													e->xmotion.time);
+						dnd->last_xdnd_toplevel = None;
+					}
+				}
+			}
+			return DND_SUCCEEDED;
+		}
+	} while (child);
+
+	/* The idea here is that if we only do one xtranslate before we hit the
+	 * root window, then the user dropped on the root.
+	 */
+	if (interest_prop) {
+		Dnd_site_desc *drop_site = NULL;
+		unsigned int i, nsites;
+
+		/* This might be a legal drop site. We will
+		 * need to dig out the _SUN_DRAGDROP_INTEREST
+		 * property, construct the rects and determine
+		 * if the drop happened within a drop region.
+		 */
+		ConstructSiteList(dpy, child, interest_prop, &drop_site, &nsites);
+		XFree((char *)interest_prop);
+		if (!FindDropSite(dnd, drop_site, nsites, &dnd->dropSite)) {
+			if (drop_site) {
+				for (i = 0; i < nsites; i++) {
+					if (drop_site[i].rect) XFree((char *)drop_site[i].rect);
+				}
+				XFree((char *)drop_site);
+			}
+			return IsV2App(dpy, child, dnd, (XButtonEvent *)e);
+		}
+		else {
+			for (i = 0; i < nsites; i++) {
+				if (drop_site[i].rect) XFree((char *)drop_site[i].rect);
+			}
+			XFree((char *)drop_site);
+			return DND_SUCCEEDED;
+		}
+	}
+
+	return DND_ILLEGAL_TARGET;
 }
 
 static int determine_site_index(Dnd_info *dnd, Display *dpy, Window rt,
@@ -945,7 +1272,9 @@ static int find_site(Dnd_info *dnd, XMotionEvent *e)
 {
 	int indx;
 
-	if (! dnd->siteRects) return DND_SUCCEEDED;
+	if (! dnd->siteRects) {
+		return send_preview_event(dnd, DND_NO_SITE, (XEvent *) e);
+	}
 
 	indx = determine_site_index(dnd, e->display, e->root, e->x_root, e->y_root);
 	if (indx >= 0) {
@@ -1035,13 +1364,13 @@ static int wait_for_dnd_event(Display *dpy, Window window, int eventType,
 		sto = &myTimeout;
 	}
 	else {
-		sto = 0;
+		sto = NULL;
 	}
 	wE.window = window;
 	wE.eventType = eventType;
 	wE.target = target;
 
-	/* Couldm't it be that the event we are waiting for
+	/* Couldn't it be that the event we are waiting for
 	 * is already in the event queue ?
 	 */
 	if (XCheckIfEvent(dpy, event, MatchFunc, (XPointer)&wE))
@@ -1244,159 +1573,8 @@ static int delegate_convert_selection(Selection_owner selown, Atom *type,
 
 #endif /* NO_XDND */
 
-static int ConstructSiteList(Display *dpy, Window dest_window, long *prop,
-		Dnd_site_desc **dsite, unsigned int *nsites)
-{
-	long *data;
-	unsigned int i, j;
-	Dnd_site_desc *drop_site;
-
-	data = prop;
-	(void)*data++;	/* Version Number */
-
-	*nsites = (int)*data++;
-
-	drop_site = (Dnd_site_desc *) xv_calloc(*nsites,
-								(unsigned)sizeof(Dnd_site_desc));
-
-	for (i = 0; i < *nsites; i++) {
-		drop_site[i].window = (Window) * data++;
-		drop_site[i].site_id = (long)*data++;
-		drop_site[i].flags = (unsigned long)*data++;	/* flags */
-		if (*data++ == DND_RECT_SITE) {
-			drop_site[i].nrects = (int)*data++;
-			drop_site[i].rect = (DndRect *) xv_calloc(drop_site[i].nrects,
-					(unsigned)sizeof(DndRect));
-			for (j = 0; j < drop_site[i].nrects; j++) {
-				drop_site[i].rect[j].x = (int)*data++;
-				drop_site[i].rect[j].y = (int)*data++;
-				drop_site[i].rect[j].w = (unsigned int)*data++;
-				drop_site[i].rect[j].h = (unsigned int)*data++;
-			}
-		}
-		else {	/* DND_WINDOW_SITE */
-			drop_site[i].nrects = (int)*data++;
-			drop_site[i].rect = (DndRect *) xv_calloc(drop_site[i].nrects,
-					(unsigned)sizeof(DndRect));
-			for (j = 0; j < drop_site[i].nrects; j++) {
-				Window root, xid;
-				int x, y;
-				unsigned int w, h;
-				unsigned int bw, depth;
-
-				xid = (Window)*data++;
-				if (!XGetGeometry(dpy, xid, &root, &x, &y, &w,
-										&h, &bw, &depth)) {
-					/* XXX: Handle Bad Window */
-					/* XXX: Skip it for now */
-					drop_site[i].rect[j].x = 0;
-					drop_site[i].rect[j].y = 0;
-					drop_site[i].rect[j].w = 100;
-					drop_site[i].rect[j].h = 100;
-				}
-				else {
-					int dstX, dstY;
-					Window child;
-
-					/* Window coords must be in coord space of top level
-					 * window.
-					 */
-					SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", *data, dest_window));
-					if (!XTranslateCoordinates(dpy, xid,
-									dest_window, 0, 0, &dstX, &dstY, &child)) {
-						/* Different Screens */
-						break;
-					}
-					else {
-						drop_site[i].rect[j].x = dstX;
-						drop_site[i].rect[j].y = dstY;
-						drop_site[i].rect[j].w = w + 2 * bw;	/*Includes border */
-						drop_site[i].rect[j].h = h + 2 * bw;
-					}
-				}
-			}
-		}
-	}
-	*dsite = drop_site;
-	return (DND_SUCCEEDED);
-}
-
-static int FindDropSite(Dnd_info *dnd, Dnd_site_desc *dsl, /* drop site list */
-						unsigned int nsites, Dnd_site_desc *site)
-{
-	int i, j;
-
-	for (i = 0; i < nsites; i++) {
-		for (j = 0; j < dsl[i].nrects; j++) {
-			if (DND_POINT_IN_RECT(&dsl[i].rect[j], dnd->drop_target_x,
-							dnd->drop_target_y)) {
-				site->window = dsl[i].window;
-				site->site_id = dsl[i].site_id;
-				site->flags = dsl[i].flags;
-				return (True);
-			}
-		}
-	}
-	return (False);
-}
-
-/* DND_HACK begin */
-static Window FindLeafWindow(XButtonEvent *ev)
-{
-	Display *dpy = ev->display;
-	Window srcXid = ev->window, dstXid = ev->root;
-	int srcX = ev->x, srcY = ev->y, dstX, dstY;
-	Window child;
-
-	do {
-		SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", srcXid, dstXid));
-		if (!XTranslateCoordinates(dpy, srcXid, dstXid, srcX, srcY, &dstX,
-						&dstY, &child))
-			return (DND_ERROR);	/* Different Screens !! */
-
-		if (!child)
-			break;
-
-		srcXid = dstXid;
-		dstXid = child;
-		srcX = dstX;
-		srcY = dstY;
-	} while (child);
-
-	return (dstXid);
-}
-
-static int IsV2App(Display *dpy, Window window, Dnd_info *dnd, XButtonEvent *ev)
-{
-	Atom type;
-	int format;
-	unsigned long nitems, remain;
-	unsigned char *data;
-	Atom v2_app = xv_get(XV_SERVER_FROM_WINDOW(dnd->parent),
-									SERVER_ATOM, "_XVIEW_V2_APP");
-
-	if (!window)
-		return DND_ILLEGAL_TARGET;
-
-	if (XGetWindowProperty(dpy, window, v2_app, 0L, 1L, False, AnyPropertyType,
-						&type, &format, &nitems, &remain, &data) != Success)
-	{
-		return DND_ERROR;
-	}
-	else if (type == None) {
-		return DND_ILLEGAL_TARGET;
-	}
-	else {
-		dnd->dropSite.site_id = 0;
-		dnd->dropSite.window = FindLeafWindow(ev);
-		dnd->is_old = True;
-		XFree((char *)data);
-		return DND_SUCCEEDED;
-	}
-}
-/* DND_HACK end */
-
 #define	DND_XTERM 66
+#define	DND_XDND 67
 
 static int is_xterm(Dnd_info *dnd, Window topwin, XButtonEvent *ev)
 {
@@ -1549,67 +1727,76 @@ static int Verification(XButtonEvent *ev, Dnd_info *dnd)
 		window_count++;
 
 		if (child) {
+			Atom *atoms;
+			int i, count;
 			Atom type;
 			int format;
 			unsigned long nitems, remain;
 			unsigned char *data;
+			int is_toplevel = FALSE;
+			int have_intrst = FALSE;
+			int have_xdnd = FALSE;
 
-			/* Look for the interest property set on
-			 * the icon, wm frame, or an application's
-			 * top level window.
-			 */
-			if (XGetWindowProperty(dpy, child, dnd->atom[INTEREST], 0L, 65535L,
-							False, AnyPropertyType, &type, &format,
-							&nitems, &remain, &data)
-					!= Success) {
-				return (DND_ERROR);
+			/* which properties do we have on that child? */
+			if ((atoms = XListProperties(dpy, child, &count))) {
+				for (i = 0; i < count; i++) {
+					if (atoms[i] == dnd->atom[WMSTATE]) is_toplevel = TRUE;
+					else if (atoms[i] == dnd->atom[INTEREST]) have_intrst =TRUE;
+					else if (atoms[i] == dnd->atom[XdndAware]) have_xdnd =TRUE;
+				}
+
+				XFree(atoms);
+				if (! is_toplevel) continue;
 			}
-			else if (type != None) {
-				Window ignore;
-
-				/* Remember the last interest property we
-				 * see on our way out to the WM_STATE prop.
-				 */
-				if (interest_prop)
-					XFree((char *)interest_prop);
-				interest_prop = (long *)data;
-
-				SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", srcXid, dstXid));
-				(void)XTranslateCoordinates(dpy, srcXid, dstXid, srcX, srcY,
-						&dstX, &dstY, &ignore);
-				/* Save x,y coords of top level window
-				 * of drop site.  Will use later.
-				 */
-				dnd->drop_target_x = dstX;
-				dnd->drop_target_y = dstY;
+			else {
+				/* no properties at all... */
+				continue;
 			}
-			/* Look for the WM_STATE property set on a
-			 * window as we traverse out to the leaf
-			 * windows.  If we see WM_STATE, then the user
-			 * dropped over an application, not the root.
-			 */
-			if (XGetWindowProperty(dpy, child, dnd->atom[WMSTATE], 0L, 2L,
-							False, AnyPropertyType, &type, &format,
-							&nitems, &remain, &data) != Success)
-				return (DND_ERROR);
-			else if (type != None) {
-				XFree((char *)data);
+
+			if (have_intrst) {
+				/* Look for the interest property set on
+				 * the icon, wm frame, or an application's
+				 * top level window.
+				 */
+				if (XGetWindowProperty(dpy, child, dnd->atom[INTEREST], 0L, 65535L,
+								False, AnyPropertyType, &type, &format,
+								&nitems, &remain, &data)
+						!= Success) {
+					return (DND_ERROR);
+				}
+				else if (type != None) {
+					Window ignore;
+
+					/* Remember the last interest property we
+					 * see on our way out to the WM_STATE prop.
+					 */
+					if (interest_prop)
+						XFree((char *)interest_prop);
+					interest_prop = (long *)data;
+
+					SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", srcXid, dstXid));
+					(void)XTranslateCoordinates(dpy, srcXid, dstXid, srcX, srcY,
+							&dstX, &dstY, &ignore);
+					/* Save x,y coords of top level window
+					 * of drop site.  Will use later.
+					 */
+					dnd->drop_target_x = dstX;
+					dnd->drop_target_y = dstY;
+				}
+				break;
+			}
+			else if (have_xdnd) {
+				/* we don't care about the version - they are all 5 anyway */
+				send_xdnd_drop(dnd, child, ev);
+				return DND_XDND;
+			}
+			else {
 				/* If we saw the WM_STATE but didn't see an
 				 * interest property, then this could be a
 				 * V2 application.
 				 */
-				if (!interest_prop) {
-					if (is_xterm(dnd, child, ev) == DND_XTERM)
-						return DND_XTERM;
-					return (IsV2App(dpy, child, dnd, ev));
-				}
-				else {
-					/* If we saw an interest property and saw
-					 * the WM_STATE property, then it's safe
-					 * to jump out of this loop.
-					 */
-					break;
-				}
+				if (is_xterm(dnd, child, ev) == DND_XTERM) return DND_XTERM;
+				return (IsV2App(dpy, child, dnd, ev));
 			}
 		}
 	} while (child);
@@ -1703,6 +1890,42 @@ static int get_selection(Dnd_info *dnd, Display *dpy, struct timeval *lasttim)
 	return DND_SUCCEEDED;
 }
 
+/* the purpose of this function is to eat all the MotionNotify events
+ * in the input queue - EXCEPT for the last one
+ */
+static void want_last_motion(XEvent *ev)
+{
+	XEvent last;
+	int count = 0;
+
+	last.type = 0; /* nothing found yet */
+	for (;;) {
+		XEvent cur;
+
+		if (XCheckTypedEvent(ev->xany.display, MotionNotify, &cur)) {
+			last = cur;  /* now something has been found */
+			if (++count >= 30) {
+				/* don't swallow too many - the application might want
+				 * to do something with them
+				 */
+				*ev = last;
+				SERVERTRACE((900, "%s: dropped %d motions\n", __FUNCTION__,
+										count));
+				return;
+			}
+		}
+		else {
+			/* no more MotionNotify in the event queue */
+			if (last.type) {
+				*ev = last;
+				SERVERTRACE((900, "%s: dropped %d motions\n", __FUNCTION__,
+										count));
+			}
+			return;
+		}
+	}
+}
+
 extern Xv_object xview_x_input_readevent(Display *display, Event *event,
 								Xv_object req_window, int block, int type,
 								unsigned int xevent_mask, XEvent *rep);
@@ -1731,6 +1954,7 @@ static int internal_send_drop(Drag_drop dnd_public)
 		dnd_is_xdnd_key = xv_unique_key();
 	}
 
+	dnd->last_xdnd_toplevel = None;
 	dnd->was_xterm = FALSE;
 	event_init(&event);
 	DRAWABLE_INFO_MACRO(dnd->parent, info);
@@ -1924,6 +2148,7 @@ static int internal_send_drop(Drag_drop dnd_public)
 				}
 				break;
 			case LOC_DRAG:
+				want_last_motion(ev);
 				lasttime = ev->xmotion.time;
 				server_set_timestamp(srv, NULL, lasttime);
 				SERVERTRACE((TLXDND+15, "%s: LOC_DRAG\n", __FUNCTION__));
@@ -2059,6 +2284,9 @@ static int internal_send_drop(Drag_drop dnd_public)
 			 */
 			status = DND_SUCCEEDED;
 			dnd->was_xterm = TRUE;
+		}
+		else if (status == DND_XDND) {
+			status = DND_SUCCEEDED;
 		}
 	}
 
