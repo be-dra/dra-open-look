@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef SCCS
-static char     sccsid[] = "@(#)sel_req.c 1.17 90/12/14 DRA: $Id: sel_req.c,v 4.78 2026/11/23 10:02:07 dra Exp $";
+static char     sccsid[] = "@(#)sel_req.c 1.17 90/12/14 DRA: $Id: sel_req.c,v 4.79 2026/12/01 06:55:24 dra Exp $";
 #endif
 #endif
 
@@ -1029,6 +1029,7 @@ static int XvGetRequestedValue(Sel_req_info *selReq, XSelectionEvent *ev,
 	unsigned long bytesafter;
 	Xv_window req_win;
 	long origMask;
+	int deleteFlag, propertyDeleteNeeded;
 
 	/* I was thinking about the question whether I could use the
 	 * 'delete' flag in the XGetWindowProperty - then I wouldn't need
@@ -1049,6 +1050,10 @@ static int XvGetRequestedValue(Sel_req_info *selReq, XSelectionEvent *ev,
 	 * PropertyNotify(delete) event to the selection owner who will call
 	 * change property which will produce a PropertyNotify(newvalue) event
 	 * - but maybe not (yet) for me!!!!
+	 *
+	 * Switching on PropertyChangeMask just to be prepared for the INCR case
+	 * produces (in all non-INCR cases) too many PropertyNotify events that
+	 * nobody wants to have....
 	 */
 	req_win = xv_get(selReq->public_self, XV_OWNER);
 	origMask = (long)xv_get(req_win, WIN_X_EVENT_MASK);
@@ -1057,14 +1062,16 @@ static int XvGetRequestedValue(Sel_req_info *selReq, XSelectionEvent *ev,
 		 * and nothing to cleanup later
 		 */
 		origMask = 0;
+		deleteFlag = TRUE;
 	}
 	else {
-		/* just in case this becomes a INCR transfer */
-		xv_set(req_win, WIN_CONSUME_EVENTS, WIN_PROPERTY_NOTIFY, NULL, NULL);
+		deleteFlag = FALSE;
 	}
+	propertyDeleteNeeded = ! deleteFlag;
+
 	if (XGetWindowProperty(ev->display, ev->requestor, property, 0L, 10000000L,
-					True, AnyPropertyType, &pd.type, &pd.format, &pd.length,
-					&bytesafter, &pd.propValue) != Success) {
+					deleteFlag, AnyPropertyType, &pd.type, &pd.format,
+					&pd.length, &bytesafter, &pd.propValue) != Success) {
 		xv_error(selReq->public_self,
 				ERROR_STRING, XV_MSG("XGetWindowProperty Failed"),
 				ERROR_PKG, SELECTION,
@@ -1113,6 +1120,12 @@ static int XvGetRequestedValue(Sel_req_info *selReq, XSelectionEvent *ev,
 
 		SERVERTRACE((888, "%s discovered INCR\n", __FUNCTION__));
 
+		if (origMask) {
+			xv_set(req_win, WIN_CONSUME_EVENT, WIN_PROPERTY_NOTIFY, NULL);
+		}
+		if (propertyDeleteNeeded) {
+			XDeleteProperty(ev->display, replyInfo->sri_requestor, property);
+		}
 		internalProcessIncr(selReq, replyInfo, target, ev, &pd);
 
 		if (origMask) xv_set(req_win,WIN_X_EVENT_MASK,origMask,NULL);
@@ -1137,6 +1150,9 @@ static int XvGetRequestedValue(Sel_req_info *selReq, XSelectionEvent *ev,
 		/* but doesn't HAVE to free it in case of a blocking request... */
 	}
 
+	if (propertyDeleteNeeded) {
+		XDeleteProperty(ev->display, replyInfo->sri_requestor, property);
+	}
 	xv_sel_free_property(replyInfo->sri_srv, ev->display, property);
 	return (TRUE);
 }
