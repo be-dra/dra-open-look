@@ -8,7 +8,7 @@
 #include <xview_private/svr_impl.h>
 #include <xview_private/sel_impl.h>
 
-char talk_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: talk.c,v 1.60 2026/11/22 16:17:13 dra Exp $";
+char talk_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: talk.c,v 1.62 2026/12/01 08:52:26 dra Exp $";
 
 typedef struct _pattern {
 	struct _pattern *next;
@@ -27,7 +27,7 @@ typedef struct {
 
 	Selection_owner    selown;
 	Atom               talksrv, trigg, regist, targets;
-	int                last_error, silent, notify_count;
+	int                last_error, silent, notify_count, try_again_time;
 	Xv_opaque          client_data;
 	talk_notify_proc_t notify_proc;
 	Talk_state_t       state;
@@ -516,11 +516,12 @@ static Notify_value note_try_again(Talk self, int unused);
 
 static void try_again(Talk self)
 {
+	Talk_private *priv = TALKPRIV(self);
 	struct itimerval timer;
 
-	timer.it_value.tv_sec = 2;
+	timer.it_value.tv_sec = priv->try_again_time;
 	timer.it_value.tv_usec = 0;
-	timer.it_interval.tv_sec = 2;
+	timer.it_interval.tv_sec = 0;
 	timer.it_interval.tv_usec = 0;
 	notify_set_itimer_func(self, note_try_again, ITIMER_REAL, &timer, NULL);
 }
@@ -615,6 +616,7 @@ static Notify_value note_try_again(Talk self, int unused)
 
 	notify_set_itimer_func(self, NOTIFY_TIMER_FUNC_NULL, ITIMER_REAL,
 									NULL, NULL);
+	priv->try_again_time = (int)((priv->try_again_time * 11) / 6);
 	initialize_by_mode(priv);
 	return NOTIFY_DONE;
 }
@@ -634,6 +636,7 @@ static int talk_init(Xv_window owner, Xv_opaque slf, Attr_avlist avlist, int *u)
 	if (! talk_key) talk_key = xv_unique_key();
 	priv->silent = TRUE;
 
+	priv->try_again_time = 2;
 	priv->talksrv = xv_get(srv, SERVER_ATOM, "_DRA_TALK_SERVER");
 	priv->trigg = xv_get(srv, SERVER_ATOM, "_DRA_TALK_TRIGGER");
 	priv->regist = xv_get(srv, SERVER_ATOM, "_DRA_TALK_REGISTER");
