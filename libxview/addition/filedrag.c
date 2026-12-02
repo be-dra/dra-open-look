@@ -47,7 +47,7 @@
 #include <xview_private/svr_impl.h>
 
 #ifndef lint
-char filedrag_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: filedrag.c,v 4.19 2026/10/20 18:31:26 dra Exp $";
+char filedrag_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: filedrag.c,v 4.20 2026/12/01 21:35:25 dra Exp $";
 #endif
 
 typedef struct {
@@ -82,6 +82,9 @@ static void filedrag_done_proc(FileDrag self, Xv_opaque buf, Atom target)
 		xv_free(buf);
 	}
 	else if (target == xv_get(server, SERVER_ATOM, "TEXT")) {
+		xv_free(buf);
+	}
+	else if (target == xv_get(server, SERVER_ATOM, "CONTENTS")) {
 		xv_free(buf);
 	}
 }
@@ -127,13 +130,10 @@ static int convert_text(FileDrag_private *priv, Xv_server server, Atom *type,
 	struct stat sb;
 	char *buffer;
 
-	*format = 8;
-
 	if (stat(priv->files[priv->current], &sb)) return FALSE;
 	if (! S_ISREG(sb.st_mode)) return FALSE;
 
-	if (priv->convert_string != FILEDRAG_CONTENTS_STRING) return FALSE;
-
+	*format = 8;
 	*length = sb.st_size;
 
 	if (sb.st_size == 0) {
@@ -151,8 +151,7 @@ static int convert_text(FileDrag_private *priv, Xv_server server, Atom *type,
 	read(fd, buffer, (size_t)sb.st_size);
 	close(fd);
 	*data = (Xv_opaque)buffer;
-	/* how could I know what the contents of a file are ???? */
-	*type = XA_STRING;
+	*type =	xv_get(server, SERVER_ATOM, "BYTES");
 
 	return TRUE;
 }
@@ -505,6 +504,7 @@ static struct { char *name;
 	{ "text/uri-list", convert_kde_text_uri_list },
 /* lieber nicht: der will sich nach China verbinden oder sowas... */
 /* 	{ "text/x-moz-url", convert_netscape_url }, */
+	{ "CONTENTS", convert_text },
 	{ "TEXT", convert_text },
 	{ "STRING", convert_string } /* must be the last */
 };
