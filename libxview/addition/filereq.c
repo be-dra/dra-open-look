@@ -48,7 +48,7 @@
 #include <xview_private/svr_impl.h>
 
 #ifndef lint
-char filereq_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: filereq.c,v 4.33 2026/11/26 16:49:57 dra Exp $";
+char filereq_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: filereq.c,v 4.34 2026/12/01 21:37:19 dra Exp $";
 #endif
 
 /* Xv_private : */
@@ -511,8 +511,7 @@ static Filereq_status fetch_file_via_selection(Filereq_private *priv,
 			SEL_TIME, &priv->last_time,
 			SEL_TYPE_NAMES,
 				"_SUN_ENUMERATION_ITEM",
-				"_DRA_STRING_IS_CONTENTS",
-				"STRING",     /* or TEXT ??? */
+				"CONTENTS",
 				NULL,
 			SEL_TYPE_INDEX, 0,
 			SEL_PROP_FORMAT, 32,
