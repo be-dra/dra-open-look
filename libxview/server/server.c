@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.82 2026/11/28 17:07:38 dra Exp $";
+static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.83 2026/12/03 07:58:50 dra Exp $";
 #endif
 #endif
 
@@ -991,9 +991,11 @@ static void server_initialize_atoms(Server_info *server)
 	char *atns[] = {
 		"ATOM_PAIR",
 		"BACKGROUND",
+		"BYTES",
 		"CLIPBOARD",
 		"COLORMAP",
 		"COMPOUND_TEXT",
+		"CONTENTS",
 		"DELETE",
 		"DRAG_DROP",
 		"DUPLICATE",
