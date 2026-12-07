@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef SCCS
-static char     sccsid[] = "@(#)sel_own.c 1.28 91/04/30 DRA $Id: sel_own.c,v 4.65 2026/11/20 12:50:58 dra Exp $";
+static char     sccsid[] = "@(#)sel_own.c 1.28 91/04/30 DRA $Id: sel_own.c,v 4.67 2026/12/06 21:18:24 dra Exp $";
 #endif
 #endif
 
@@ -611,8 +611,9 @@ static int DoConversion(Sel_owner_info *selection, Atom target, Atom property,
 				   be sent.
 
 	2. _DRA_SELECTION_NOTIFY: there are targets where the answer has 
-	   format 32 and length 0 or 1 (_OL_SELECTION_IS_WORD, _SUN_DRAGDROP_ACK,
+	   format 32 and length 0, 1 or 2 (_OL_SELECTION_IS_WORD, _SUN_DRAGDROP_ACK,
 	   _SUN_SELN_IS_READONLY, _SUN_ENUMERATION_COUNT etc)
+	   or format 16 and length <= 7
 
 	   Convention: if the property is set to _DRA_SELECTION_NOTIFY, the
 	               resulting data are not transferred via the property and a 
@@ -620,6 +621,7 @@ static int DoConversion(Sel_owner_info *selection, Atom target, Atom property,
 
 				   window:        requestor
 				   message_type: _DRA_SELECTION_NOTIFY
+
 				   format:       32
 				   data.l[0] = selection
 				   data.l[1] = target
@@ -627,6 +629,18 @@ static int DoConversion(Sel_owner_info *selection, Atom target, Atom property,
 				   data.l[3] = value
 				   data.l[4] = 0                 unused
 
+				or format:       16
+				   data.s[0] = selection
+				   data.s[1] = target
+				   data.s[2] = type
+				   data.s[3] = value[0]
+				   data.s[4] = value[1]
+				   ...
+				   data.s[9] = value[6]
+
+	   NOTE that this assumes that atoms (selection, target, type) are small
+	        enough to fit in a short variable. [[ I have never seen an atom
+			with a value >= 1000]].
 	   This will save three packets: one from XChangeProperty and
 	   two from XGetWindowProperty
 
@@ -641,12 +655,23 @@ static int DoConversion(Sel_owner_info *selection, Atom target, Atom property,
 		change_property = FALSE;
 	}
 	else if (property == xv_get(srv, SERVER_ATOM, "_DRA_SELECTION_NOTIFY")) {
+		XClientMessageEvent cM;
+		unsigned long i;
+
+		cM.type = ClientMessage;
+		cM.message_type = property;
+		cM.window = ev->xselection.requestor;
+		cM.format = format;
+		memset(cM.data.b, 0, sizeof(cM.data.b));
+
 		/* the requestor believed that this is a request for a
-		 * "simple target", meaning that the result has length 0 or 1
-		 * and format 32. We check this:
+		 * "simple target", meaning that the result has
+		 *  length <= 2 and format 32 or
+		 *  length <= 7 and format 16.
+		 * We check this:
 		 */
-		if (length <= 1L && format == 32) {
-			XClientMessageEvent cM;
+		if (length <= 2L && format == 32) {
+			long *v = (long *)selection->req->rq_data;
 
 			/* now, we do not write the "result" into a property and
 			 * then send a SelectionNotify event -
@@ -654,18 +679,36 @@ static int DoConversion(Sel_owner_info *selection, Atom target, Atom property,
 			 * and then send this ClientMessage event.
 			 *
 			 * Note that we can do this ONLY when the requestor
-			 * explicitely asked for it using _DRA_SELECTION_NOTIFY !
+			 * explicitely asked for it using _DRA_SELECTION_NOTIFY
+			 * because he must be prepared for this client message.
 			 */
-			cM.type = ClientMessage;
-			cM.format = 32;
-			cM.message_type = property;
-			cM.window = ev->xselection.requestor;
 			cM.data.l[0] = ev->xselection.selection;
 			cM.data.l[1] = ev->xselection.target;
 			cM.data.l[2] = selection->req->rq_type;
-			if (length == 1) cM.data.l[3] = *((long *)selection->req->rq_data);
-			else cM.data.l[3] = 0L;
-			cM.data.l[4] = 0L;
+			for (i = 0; i < length; i++) cM.data.l[i+3] = v[i];
+			XSendEvent(selection->dpy, ev->xselection.requestor, False, 0L,
+										(XEvent *)&cM);
+			change_property = FALSE;
+			if (sendEventReqPtr) {
+				*sendEventReqPtr = FALSE; 
+			}
+		}
+		else if (length <= 7L && format == 16) {
+			short *v = (short *)selection->req->rq_data;
+
+			/* now, we do not write the "result" into a property and
+			 * then send a SelectionNotify event -
+			 * instead, we pack everything into a client message
+			 * and then send this ClientMessage event.
+			 *
+			 * Note that we can do this ONLY when the requestor
+			 * explicitely asked for it using _DRA_SELECTION_NOTIFY 
+			 * because he must be prepared for this client message.
+			 */
+			cM.data.s[0] = ev->xselection.selection;
+			cM.data.s[1] = ev->xselection.target;
+			cM.data.s[2] = selection->req->rq_type;
+			for (i = 0; i < length; i++) cM.data.s[i+3] = v[i];
 			XSendEvent(selection->dpy, ev->xselection.requestor, False, 0L,
 										(XEvent *)&cM);
 			change_property = FALSE;
