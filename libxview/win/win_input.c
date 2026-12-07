@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)win_input.c 20.208 93/06/28 DRA: $Id: win_input.c,v 4.79 2026/11/29 22:35:07 dra Exp $";
+static char     sccsid[] = "@(#)win_input.c 20.208 93/06/28 DRA: $Id: win_input.c,v 4.80 2026/12/06 18:55:43 dra Exp $";
 #endif
 #endif
 
@@ -3108,7 +3108,7 @@ static int process_clientmessage_events(Xv_object window,
 				 *     data.l[1] = target
 				 *     data.l[2] = type
 				 *     data.l[3] = value
-				 *     data.l[4] = 0     unused
+				 *     data.l[4] = value
 				 *
 				 * Here, we receive such messages and hand them somehow
 				 * to the selection requestor class...
