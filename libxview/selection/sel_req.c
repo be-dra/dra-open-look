@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef SCCS
-static char     sccsid[] = "@(#)sel_req.c 1.17 90/12/14 DRA: $Id: sel_req.c,v 4.79 2026/12/01 06:55:24 dra Exp $";
+static char     sccsid[] = "@(#)sel_req.c 1.17 90/12/14 DRA: $Id: sel_req.c,v 4.80 2026/12/06 18:56:52 dra Exp $";
 #endif
 #endif
 
@@ -1251,7 +1251,7 @@ static int xv_sel_check_selnotify(Display *display, XEvent *xevent,
 		 *     data.l[1] = target
 		 *     data.l[2] = type
 		 *     data.l[3] = value
-		 *     data.l[4] = 0    unused
+		 *     data.l[4] = value
 		 *
 		 * Here, we receive such messages and hand them somehow
 		 * to the selection requestor class...
@@ -1276,9 +1276,19 @@ static int xv_sel_check_selnotify(Display *display, XEvent *xevent,
 
 		if (ev->message_type == reply->sri_sel_notify_atom) {
 			if (ev->window == reply->sri_requestor
+				&& ev->format == 32
 				&& ev->data.l[0] == reply->sri_selection
 				&& ev->data.l[1] == *reply->sri_target)
+			{
 				return TRUE;
+			}
+			if (ev->window == reply->sri_requestor
+				&& ev->format == 16
+				&& ev->data.s[0] == reply->sri_selection
+				&& ev->data.s[1] == *reply->sri_target)
+			{
+				return TRUE;
+			}
 		}
 	}
 
@@ -1405,22 +1415,40 @@ static int GetSelection(Display *dpy, XID xid, Sel_req_info *selReq,
 		 *     data.l[1] = target
 		 *     data.l[2] = type
 		 *     data.l[3] = value
+		 *     data.l[4] = value
 		 */
 		XClientMessageEvent *ev = (XClientMessageEvent *)&event;
-		long *lp = xv_alloc(long);
+		Atom tgt, typ;
 
-		*lp = ev->data.l[3];
-		replyInfo->sri_propdata = (Xv_opaque)lp;
-		replyInfo->sri_length = 1;
-		replyInfo->sri_format = 32;
+		if (ev->format == 32) {
+			long *lp = xv_alloc_n(long, 2L);
+
+			tgt = ev->data.l[1];
+			typ = ev->data.l[2];
+			lp[0] = ev->data.l[3];
+			lp[1] = ev->data.l[4];
+			replyInfo->sri_propdata = (Xv_opaque)lp;
+			replyInfo->sri_length = 2;
+		}
+		else { /* 16 */
+			int i;
+			short *sp = xv_alloc_n(short, 7L);
+
+			tgt = ev->data.s[1];
+			typ = ev->data.s[2];
+			for (i = 0; i < 7; i++) sp[i] = ev->data.s[i+3];
+			replyInfo->sri_propdata = (Xv_opaque)sp;
+			replyInfo->sri_length = 7;
+		}
+		replyInfo->sri_format = ev->format;
 
 		/*
 		 * Note: The user reply_proc should free "propValue".
 		 */
 		if (selReq->reply_proc) {
-			(*selReq->reply_proc)(SEL_REQUESTOR_PUBLIC(selReq),
-						(Atom)ev->data.l[1], (Atom)ev->data.l[2],
-						(Xv_opaque)lp, 1L, 32);
+			(*selReq->reply_proc)(SEL_REQUESTOR_PUBLIC(selReq), tgt, typ,
+						replyInfo->sri_propdata, replyInfo->sri_length, 
+						ev->format);
 			/* but doesn't HAVE to free it in case of a blocking request... */
 		}
 	}
@@ -1750,6 +1778,9 @@ Xv_private void xv_sel_handle_selection_notify_client_message(XClientMessageEven
 	Sel_req_info *selReq;
 	XWindowAttributes winAttr;
 	XSelectionEvent fake;
+	Atom type;
+	unsigned long length;
+	Xv_opaque val;
 
 	reply = (Sel_reply_info *) xv_sel_get_reply((XEvent *)ev);
 
@@ -1767,11 +1798,31 @@ Xv_private void xv_sel_handle_selection_notify_client_message(XClientMessageEven
 	 */
 	fake.display = ev->display;
 	fake.send_event = ev->send_event;
-	fake.selection = ev->data.l[0];
-	fake.target =    ev->data.l[1];
 	fake.property =  ev->message_type;
 	fake.time      = reply->sri_time;
 	fake.requestor = ev->window;
+	if (ev->format == 32) {
+		long *lp = xv_alloc_n(long, 2L);
+
+		fake.selection = ev->data.l[0];
+		fake.target =    ev->data.l[1];
+		type =           ev->data.l[2];
+		lp[0] =          ev->data.l[3];
+		lp[1] =          ev->data.l[4];
+		val = (Xv_opaque)lp;
+		length = 2;
+	}
+	else { /* 16 */
+		int i;
+		short *sp = xv_alloc_n(short, 7L);
+
+		fake.selection = ev->data.s[0];
+		fake.target =    ev->data.s[1];
+		type =           ev->data.s[2];
+		for (i = 0; i < 7; i++) sp[i] = ev->data.s[i+3];
+		val = (Xv_opaque)sp;
+		length = 7;
+	}
 
 	if (!CheckSelectionNotify(reply->sri_req_info, reply, &fake, 0))
 		return;
@@ -1801,11 +1852,8 @@ Xv_private void xv_sel_handle_selection_notify_client_message(XClientMessageEven
 	}
 
 	if (selReq->reply_proc) {
-		long *val = xv_alloc(long);
-
-		*val = ev->data.l[3];
 		(*selReq->reply_proc)(SEL_REQUESTOR_PUBLIC(selReq), fake.target,
-					(Atom)ev->data.l[2], (Xv_opaque)val, 1L, 32);
+					type, val, length, ev->format);
 	}
 	xv_sel_end_request(reply);
 }
