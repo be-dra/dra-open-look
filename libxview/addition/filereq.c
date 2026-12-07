@@ -48,7 +48,7 @@
 #include <xview_private/svr_impl.h>
 
 #ifndef lint
-char filereq_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: filereq.c,v 4.34 2026/12/01 21:37:19 dra Exp $";
+char filereq_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: filereq.c,v 4.35 2026/12/06 21:16:41 dra Exp $";
 #endif
 
 /* Xv_private : */
@@ -602,18 +602,18 @@ static char *perform_dra_load(Filereq_private *priv, char *file, char *rem_name,
 		return (char *)0;
 	}
 
+	if (length < 1 || format != 32) {
+		/* _DRA_LOAD errors are never kept */
+		priv->status = FR_OK;
+		return (char *)0;
+	}
+
 	if (adata) {
 		/* this is the selection "H" - see the description above */
 		sl = *adata;
 		xv_free(adata);
 	}
 	else {
-		/* _DRA_LOAD errors are never kept */
-		priv->status = FR_OK;
-		return (char *)0;
-	}
-
-	if (length != 1 || format != 32) {
 		/* _DRA_LOAD errors are never kept */
 		priv->status = FR_OK;
 		return (char *)0;
