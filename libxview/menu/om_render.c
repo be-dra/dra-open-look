@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)om_render.c 20.176 93/06/28 DRA: $Id: om_render.c,v 4.22 2026/10/23 07:05:22 dra Exp $";
+static char     sccsid[] = "@(#)om_render.c 20.176 93/06/28 DRA: $Id: om_render.c,v 4.23 2026/12/06 21:54:59 dra Exp $";
 #endif
 #endif
 
@@ -2514,6 +2514,7 @@ static void paint_menu_item(Xv_menu_info *m, int n,	/* menu item number */
 		pixlabel.pixmap = (XID) xv_get(mi->image.svr_im, XV_XID);
 		pixlabel.width = ((Pixrect *) mi->image.svr_im)->pr_width;
 		pixlabel.height = ((Pixrect *) mi->image.svr_im)->pr_height;
+		pixlabel.depth = (int)xv_get(mi->image.svr_im, XV_DEPTH);
 		label = (Xv_opaque) & pixlabel;
 		/* ACC_XVIEW */
 		qual = (Xv_opaque) NULL;
