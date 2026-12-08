@@ -1,4 +1,4 @@
-char p_choice_sccsid[] = "@(#)p_choice.c 20.140 93/06/28 DRA: $Id: p_choice.c,v 4.10 2026/12/06 21:58:06 dra Exp $";
+char p_choice_sccsid[] = "@(#)p_choice.c 20.140 93/06/28 DRA: $Id: p_choice.c,v 4.11 2026/12/07 22:23:52 dra Exp $";
 
 /*
  *	(c) Copyright 1989 Sun Microsystems, Inc. Sun design patents 
@@ -2137,7 +2137,7 @@ static void paint_choice(Panel_info *panel, Item_info *ip, Choice_info *dp,
 			pixlabel.pixmap = (XID) xv_get(image_svrim(image), XV_XID);
 			pixlabel.width = ((Pixrect *) image_svrim(image))->pr_width;
 			pixlabel.height = ((Pixrect *) image_svrim(image))->pr_height;
-			pixlabel.depth = (int)xv_get(image_svrim(image), XV_DEPTH);
+			pixlabel.depth = (int)xv_get(image_svrim(image), SERVER_IMAGE_DEPTH);
 			label = (Xv_opaque) & pixlabel;
 			if (dp->feedback == PANEL_MARKED ||
 					dp->display_level == PANEL_CURRENT)
