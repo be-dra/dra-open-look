@@ -1,4 +1,4 @@
-/* @(#) %M% V%I% %E% %U% $Id: globals.h,v 2.7 2026/09/18 16:23:28 dra Exp $ */
+/* @(#) %M% V%I% %E% %U% $Id: globals.h,v 2.8 2026/12/08 20:54:36 dra Exp $ */
 /* #ident	"@(#)globals.h	26.45	93/06/28 SMI" */
 
 /*
@@ -138,7 +138,6 @@ typedef struct _globalResourceVariables {
 	Bool		PrintAll;
 	Bool		Synchronize;
 	Bool		PrintWarnings;
-	Bool        simulateXdndDropSites;
 } GlobalResourceVariables;
 
 extern GlobalResourceVariables	GRV;
