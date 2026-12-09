@@ -1,4 +1,4 @@
-/*	@(#)panel.h 20.102 93/06/28 SMI  DRA: $Id: panel.h,v 4.10 2026/08/26 20:32:24 dra Exp $	*/
+/*	@(#)panel.h 20.102 93/06/28 SMI  DRA: $Id: panel.h,v 4.11 2026/12/08 10:14:51 dra Exp $	*/
 
 /*
  *	(c) Copyright 1989 Sun Microsystems, Inc. Sun design patents
@@ -377,6 +377,9 @@ typedef enum {
 	PANEL_MASK_CHAR		= PANEL_ATTR(ATTR_CHAR,			 136),
 	PANEL_VALUE_UNDERLINED	= PANEL_ATTR(ATTR_BOOLEAN,		 188),
 
+	/* Panel_numeric_text_item attributes */
+	PANEL_VALUE_CONVERSION_PROC = PANEL_ATTR(ATTR_FUNCTION_PTR, 179),
+
 	/* Panel_slider_item attributes */
 	PANEL_MAX_VALUE_STRING	= PANEL_ATTR(ATTR_STRING,		 139),
 	PANEL_MIN_VALUE_STRING	= PANEL_ATTR(ATTR_STRING,		 142),
@@ -557,6 +560,8 @@ typedef enum {  /* DRA */
 	PANEL_ROLE_CENTER
 } Panel_item_role;
 
+typedef int (*NumericTextfieldConversion_t)(Panel_numeric_text_item numtxt,
+					int value_to_string, char *string, int *value);
 
 /*
  * Types of items
