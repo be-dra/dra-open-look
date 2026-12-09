@@ -1,5 +1,5 @@
 /* #ident	"@(#)properties.c	26.15	93/06/28 SMI" */
-char properties_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: properties.c,v 2.15 2026/10/30 09:50:27 dra Exp $";
+char properties_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: properties.c,v 2.16 2026/12/08 20:54:36 dra Exp $";
 
 /*
  *      (c) Copyright 1989 Sun Microsystems, Inc.
@@ -174,9 +174,7 @@ long PropListAvailable(Display	*dpy, Window	win)
 			/* not interested in XDND */
 		}
 		else {
-			if (GRV.simulateXdndDropSites) {
-				retFlags |= OL_use_dndaware;
-			}
+			retFlags |= OL_use_dndaware;
 		}
 	}
 
