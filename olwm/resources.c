@@ -1,5 +1,5 @@
 /* #ident	"@(#)resources.c	26.75	93/06/28 SMI" */
-char resources_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: resources.c,v 2.12 2026/09/18 18:21:05 dra Exp $";
+char resources_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: resources.c,v 2.13 2026/12/08 20:54:36 dra Exp $";
 
 /*
  *      (c) Copyright 1989 Sun Microsystems, Inc.
@@ -769,9 +769,6 @@ ResourceItem MainItemTable[] = {
     0L },
 {   "windowCacheSize",		"WindowCacheSize",	"500",
     &(GRV.WindowCacheSize),	cvtInteger,		updWindowCacheSize,
-    0L },
-{   "simulateXdndDropSites",		"SimulateXdndDropSites",	"True",
-    &(GRV.simulateXdndDropSites),	cvtBoolean,		NULL,
     0L },
 {   "menuClickExecutesDefault",		"MenuClickExecutesDefault",	"False",
     &(GRV.menuClickExecutesDefault),	cvtBoolean,		NULL,
@@ -2020,24 +2017,6 @@ void InitGlobals(Display *dpy, XrmDatabase cmdDB)
  	/*NOTREACHED*/
 }
 
-static void *refreshXdndAware(Client *cli)
-{
-	if (!(cli->flags & OLXdndAware)) return NULL;
-
-	cli->flags &= ~OL_use_dndaware;
-
-	if (cli->flags & OL_SUN_DND) {
-		/* not interested in XDND */
-	}
-	else {
-		if (GRV.simulateXdndDropSites) {
-			cli->flags |= OL_use_dndaware;
-		}
-	}
-	return NULL;
-}
-
-
 /*
  * UpdateGlobals -- handle updates to the server's resource database.  Called
  * every time the server's RESOURCE_MANAGER property changes.  Refetches the 
@@ -2084,8 +2063,6 @@ void UpdateGlobals(Display *dpy)
 
 	if (dlangChanged || UpdateBindings(dpy, newDB, forceKeyRegrab))
 		ReInitAllMenus(dpy);
-
-	ListApply(ActiveClientList, refreshXdndAware, 0);
 
 	XrmDestroyDatabase(OlwmDB);
 	OlwmDB = newDB;
