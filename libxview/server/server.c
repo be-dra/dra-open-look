@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.83 2026/12/03 07:58:50 dra Exp $";
+static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.84 2026/12/09 16:09:06 dra Exp $";
 #endif
 #endif
 
@@ -1170,6 +1170,9 @@ static void server_initialize_atoms(Server_info *server)
 		"_MOTIF_WM_INFO",
 		"_MOTIF_WM_MENU",
 		"_MOTIF_WM_MESSAGES",
+		"XFCE_DESKTOP_WINDOW",
+		"_WINDOWMAKER_WM_PROTOCOLS",
+		"_OPENBOX_PID",
 		"_NETSCAPE_URL",
 		"_NET_WM_PING",
 		"_NET_WM_WINDOW_TYPE",
@@ -1808,7 +1811,7 @@ typedef struct {
 } color_t;
 
 typedef enum {
-	WM_UNKNOWN, WM_OLWM, WM_MWM, WM_OTHER
+	WM_OLWM, WM_MWM, WM_OPENBOX, WM_XFWM4, WM_WINDOWMAKER, WM_OTHER
 } wm_type_t;
 
 typedef struct {
@@ -2281,13 +2284,25 @@ static wm_type_t determine_window_manager(Xv_server srv)
 
 	atoms = XListProperties(dpy, root, &count);
 	for (i = 0; i < count; i++) {
+		if (atoms[i] == xv_get(srv, SERVER_ATOM, "_SUN_WM_PROTOCOLS")) {
+			XFree((char *)atoms);
+			return WM_OLWM;
+		}
 		if (atoms[i] == xv_get(srv, SERVER_ATOM, "_MOTIF_WM_INFO")) {
 			XFree((char *)atoms);
 			return WM_MWM;
 		}
-		if (atoms[i] == xv_get(srv, SERVER_ATOM, "_SUN_WM_PROTOCOLS")) {
+		if (atoms[i] == xv_get(srv, SERVER_ATOM, "_WINDOWMAKER_WM_PROTOCOLS")) {
 			XFree((char *)atoms);
-			return WM_OLWM;
+			return WM_WINDOWMAKER;
+		}
+		if (atoms[i] == xv_get(srv, SERVER_ATOM, "_OPENBOX_PID")) {
+			XFree((char *)atoms);
+			return WM_OPENBOX;
+		}
+		if (atoms[i] == xv_get(srv, SERVER_ATOM, "XFCE_DESKTOP_WINDOW")) {
+			XFree((char *)atoms);
+			return WM_XFWM4;
 		}
 	}
 
