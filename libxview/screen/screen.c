@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)screen.c 20.51 93/06/28 DRA: RCS $Id: screen.c,v 4.29 2026/11/21 13:33:32 dra Exp $ ";
+static char     sccsid[] = "@(#)screen.c 20.51 93/06/28 DRA: RCS $Id: screen.c,v 4.31 2026/12/09 20:29:40 dra Exp $ ";
 #endif
 #endif
 
@@ -575,20 +575,28 @@ static void screen_update_sun_wm_protocols(Xv_object window, int is_delete)
 	Atom type;
 	unsigned long nitems, bytes_after;
 	Display *dpy = (Display *) xv_get(screen->server, XV_DISPLAY);
+	Window root = RootWindow(dpy, screen->number);
+	XWindowAttributes xwa;
 
 	if (screen->sun_wm_protocols) {
 		XFree((char *)screen->sun_wm_protocols);
 		screen->num_sun_wm_protocols = 0;
 	}
 
+	SERVERTRACE((100, "%s\n", __FUNCTION__));
 	if (is_delete) {
 		screen->sun_wm_protocols = NULL;
+		XGetWindowAttributes(dpy, root, &xwa);
+		xwa.your_event_mask &= (~PropertyChangeMask);
+		XSelectInput(dpy, root, xwa.your_event_mask);
+		SERVERTRACE((100, "%s: no olwm: mask now %lx\n", __FUNCTION__,
+										xwa.your_event_mask));
 		return;
 	}
 
 	/* Store away any sun specific WM_PROTOCOLS. */
-	if (XGetWindowProperty(dpy, RootWindow(dpy, screen->number),
-					(Atom) xv_get(screen->server, SERVER_ATOM,
+	if (XGetWindowProperty(dpy, root,
+					(Atom)xv_get(screen->server, SERVER_ATOM,
 												"_SUN_WM_PROTOCOLS"),
 					0L, 100L, False, XA_ATOM, &type, &format,
 					&nitems, &bytes_after,
@@ -599,19 +607,27 @@ static void screen_update_sun_wm_protocols(Xv_object window, int is_delete)
 	}
 	else if (type == None) {
 		screen->sun_wm_protocols = NULL;
+		/* this is NOT our best olwm, but some funny **modern**
+		 * window manager who is constantly fiddling around with
+		 * _NET_CLIENT_LIST_STACKING and _NET_ACTIVE_WINDOW
+		 * root properties. I don't want to see them.
+		 *
+		 * But remember: now we won't see RESOURCE_MANAGER changes!
+		 */
+		XGetWindowAttributes(dpy, root, &xwa);
+		xwa.your_event_mask &= (~PropertyChangeMask);
+		XSelectInput(dpy, root, xwa.your_event_mask);
+		SERVERTRACE((100, "%s: no olwm: mask now %lx\n", __FUNCTION__,
+										xwa.your_event_mask));
+		screen->sun_wm_protocols = NULL;
 	}
 	else {
-#ifdef WHAT_ABOUT_OTHER_PROPERTIES
-		/* idiotic: we might be interested in OTHER property changes
-		 * especially XA_RESOURCE_MANAGER !
-		 */
-		XWindowAttributes xwa;
-
-		XGetWindowAttributes(dpy, RootWindow(dpy, screen->number), &xwa);
-		xwa.your_event_mask ^= PropertyChangeMask;
-		XSelectInput(dpy, RootWindow(dpy, screen->number), xwa.your_event_mask);
-#endif /* WHAT_ABOUT_OTHER_PROPERTIES */
 		screen->num_sun_wm_protocols = nitems;
+		XGetWindowAttributes(dpy, root, &xwa);
+		xwa.your_event_mask |= PropertyChangeMask;
+		XSelectInput(dpy, root, xwa.your_event_mask);
+		SERVERTRACE((100, "%s: with olwm: mask now %lx\n", __FUNCTION__,
+										xwa.your_event_mask));
 	}
 }
 
@@ -1285,13 +1301,13 @@ static void screen_input(Xv_server server, Display *dpy, XPropertyEvent	*xev,
 	screen_public = XV_SCREEN_FROM_WINDOW(obj);
 	screen = SCREEN_PRIVATE(screen_public);
 
-	if (xev->atom != screen->sun_wm_p && xev->atom != XA_RESOURCE_MANAGER) {
-		return;
-	}
-
 	/* test only: quite a few core files at XGetWindowProperty */
 	SERVERTRACE((100, "%s: atom = %s\n", __FUNCTION__,
 				(char *)xv_get(server, SERVER_ATOM_NAME, xev->atom)));
+
+	if (xev->atom != screen->sun_wm_p && xev->atom != XA_RESOURCE_MANAGER) {
+		return;
+	}
 
 	if (xev->atom == screen->sun_wm_p) {
 		int isdel = FALSE;
