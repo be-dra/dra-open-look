@@ -36,7 +36,7 @@
 #define _OTHER_TEXTSW_FUNCTIONS 1
 #include <xview/textsw.h>
 
-char propframe_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: propframe.c,v 4.24 2026/11/25 21:14:44 dra Exp $";
+char propframe_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: propframe.c,v 4.25 2026/12/13 12:00:35 dra Exp $";
 
 #define A0 *attrs
 #define A1 attrs[1]
@@ -1198,6 +1198,16 @@ static int set_new_current_panel(Propframe_private *priv, one_panel_t p)
 
 	oldp = priv->current;
 	oldp->cat_height = (int)xv_get(oldp->panel, XV_HEIGHT);
+	/* sometimes (in multi category property windows) panels were
+	 * much too high - we try to avoid this....
+	 */
+	if (! xv_get(self, FRAME_SHOW_RESIZE_CORNER) && 
+			(oldp->cat_height > oldp->cat_initial_height + 50))
+	{
+		SERVERTRACE((33, "%s: %p much too high\n", __FUNCTION__, oldp));
+
+		oldp->cat_height = oldp->cat_initial_height;
+	}
 	oldp->cat_width = (int)xv_get(oldp->panel, XV_WIDTH);
 	priv->current = p;
 
