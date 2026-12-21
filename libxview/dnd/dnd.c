@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.72 2026/11/30 17:06:57 dra Exp $ ";
+static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.73 2026/12/20 18:26:51 dra Exp $ ";
 #endif
 #endif
 
@@ -1143,10 +1143,11 @@ static int send_preview_event(Dnd_info *dnd, int siteindex, XEvent *e)
 				}
 
 				XFree(atoms);
+				/* we saw no WM_STATE, let's dive deeper */
 				if (! is_toplevel) continue;
 			}
 			else {
-				/* no properties at all... */
+				/* no properties at all, let's dive deeper */
 				continue;
 			}
 
@@ -1709,7 +1710,7 @@ static int Verification(XButtonEvent *ev, Dnd_info *dnd)
 		SERVERTRACE((960, "XTranslateCoordinates: 0x%lx 0x%lx\n", srcXid, dstXid));
 		if (!XTranslateCoordinates(dpy, srcXid, dstXid, srcX, srcY, &dstX,
 						&dstY, &child))
-			return (DND_ERROR);	/* Different Screens !! */
+			return DND_ERROR;	/* Different Screens !! */
 
 		srcXid = dstXid;
 		dstXid = child;
@@ -1746,10 +1747,13 @@ static int Verification(XButtonEvent *ev, Dnd_info *dnd)
 				}
 
 				XFree(atoms);
-				if (! is_toplevel) continue;
+				if (! is_toplevel) {
+					/* we saw no WM_STATE, let's dive deeper */
+					continue;
+				}
 			}
 			else {
-				/* no properties at all... */
+				/* no properties at all, let's dive deeper */
 				continue;
 			}
 
