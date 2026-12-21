@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.84 2026/12/09 16:09:06 dra Exp $";
+static char     sccsid[] = "@(#)server.c 20.157 93/04/28 DRA: $Id: server.c,v 4.86 2026/12/20 18:46:02 dra Exp $";
 #endif
 #endif
 
@@ -1137,7 +1137,6 @@ static void server_initialize_atoms(Server_info *server)
 		"_OL_WT_PROP",
 		"_SUN_ALTERNATE_TRANSPORT_METHODS",
 		"_SUN_ATM_FILE_NAME",
-		"_SUN_AVAILABLE_TYPES",
 		"_SUN_DATA_LABEL",
 		"_SUN_DRAGDROP_ACK",
 		"_SUN_DRAGDROP_DONE",
@@ -1150,7 +1149,6 @@ static void server_initialize_atoms(Server_info *server)
 		"_SUN_DRAGDROP_TRIGGER",
 		"_SUN_ENUMERATION_COUNT",
 		"_SUN_ENUMERATION_ITEM",
-		"_SUN_EXECUTABLE",
 		"_SUN_FILE_HOST_NAME",
 		"_SUN_LED_MAP",
 		"_SUN_LENGTH_TYPE",
@@ -2812,18 +2810,33 @@ static void note_record_base(Panel_item item)
 
 	icon = xv_get(inst->data.base, FRAME_ICON);
 	if (icon) {
+		int root_x, root_y;
 		xv_set(inst->p_pos_icon_def_spec, PANEL_VALUE, 1, NULL);
 		xv_set(inst->propwin,
 				FRAME_PROPS_ITEM_CHANGED, inst->p_pos_icon_def_spec, TRUE,
 				NULL);
 
-		sprintf(buf, "%d", (int)xv_get(icon, XV_X));
+		/* very careful: since we've eliminated a few (unnecessary ???) 
+		 * translate coordinates, we seem to get here always (x, y) = (0, 0)
+		 *
+		 * In fact, my olwm doesn't send a synthetic ConfigureNotify for
+		 * icons (and other window managers probably do the same).
+		 * So instead of keeping track of the root window coordinates,
+		 * we perform an XTranslateCoordinates here (and remember owplaces...)
+		 */
+		/* Do NOT switch to win_translate_to_screen here! */
+		win_translate_xy(icon, xv_get(p, XV_ROOT), 0, 0, &root_x, &root_y);
+
+		/* in former versions, we simply used "(int)xv_get(icon, XV_X)"
+		 * instead of root_x - but nowadays xv_get(icon, XV_X) returns 0....
+		 */
+		sprintf(buf, "%d", root_x);
 		xv_set(inst->p_icon_x_pos,
 				PANEL_VALUE, buf,
 				XV_SHOW, TRUE,
 				NULL);
 
-		sprintf(buf, "%d", (int)xv_get(icon, XV_Y));
+		sprintf(buf, "%d", root_y);
 		xv_set(inst->p_icon_y_pos,
 				PANEL_VALUE, buf,
 				XV_SHOW, TRUE,
