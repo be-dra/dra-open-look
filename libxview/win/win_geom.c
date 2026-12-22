@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)win_geom.c 20.35 93/06/28 DRA: $Id: win_geom.c,v 4.7 2026/11/14 00:04:24 dra Exp $";
+static char     sccsid[] = "@(#)win_geom.c 20.35 93/06/28 DRA: $Id: win_geom.c,v 4.8 2026/12/21 11:07:31 dra Exp $";
 #endif
 #endif
 
@@ -131,6 +131,8 @@ static void find_offset(Xv_window win, int *xoffp, int *yoffp)
 			++xoff;
 			++yoff;
 		}
+		/* I saw a Screen here */
+		if (! xv_get(info->parent, XV_IS_SUBTYPE_OF, WINDOW)) break;
         info = WIN_PRIVATE(info->parent);
 		w = info->parent;
 	} while (info && w && xv_get(w, XV_IS_SUBTYPE_OF, WINDOW));
