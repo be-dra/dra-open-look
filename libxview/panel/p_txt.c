@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-char p_txt_c_sccsid[] = "@(#)p_txt.c 20.217 93/06/28 DRA: $Id: p_txt.c,v 4.74 2026/11/22 20:56:19 dra Exp $";
+char p_txt_c_sccsid[] = "@(#)p_txt.c 20.217 93/06/28 DRA: $Id: p_txt.c,v 4.75 2026/12/22 21:23:48 dra Exp $";
 #endif
 #endif
 
@@ -1194,7 +1194,8 @@ static void text_handle_event(Panel_item item_public, Event *event)
 					if (own_primary_seln) {
 						panel->sel_holder[PANEL_SEL_PRIMARY] = ip;
 						if (dp->dnd_sel_last > dp->last_char) {
-int cnt = 4;
+
+int cnt = dp->dnd_sel_last - dp->dnd_sel_first + 4;
 							/* Scroll right so that the last character inserted
 							 * is visible.
 							 */
