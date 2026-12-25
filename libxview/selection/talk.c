@@ -8,7 +8,7 @@
 #include <xview_private/svr_impl.h>
 #include <xview_private/sel_impl.h>
 
-char talk_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: talk.c,v 1.62 2026/12/01 08:52:26 dra Exp $";
+char talk_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: talk.c,v 1.63 2026/12/24 14:11:54 dra Exp $";
 
 typedef struct _pattern {
 	struct _pattern *next;
@@ -51,7 +51,7 @@ extern char *xv_app_name;
 static int talk_key = 0;
 #define TALK_KEY XV_KEY_DATA,talk_key
 
-static int register_with_server(Talk, Talk_private *, struct timeval *);
+static int do_register(Talk, Talk_private *, struct timeval *);
 
 /* we return
  *         initialized = "don't know yet"
@@ -62,7 +62,6 @@ static Talk_state_t check_mode(Xv_window owner, Atom tsrv)
 {
 	Xv_screen screen = XV_SCREEN_FROM_WINDOW(owner);
 	Xv_server srv;
-	Window root;
 	Display *dpy;
 	int format, succ;
 	unsigned long len, rest;
@@ -74,7 +73,6 @@ static Talk_state_t check_mode(Xv_window owner, Atom tsrv)
 
 	/* tsrv is nothing else but the atom for "_DRA_TALK_SERVER" */
 	srv = XV_SERVER_FROM_WINDOW(owner);
-	root = xv_get(xv_get(owner, XV_ROOT), XV_XID);
 	dpy = (Display *)xv_get(srv, XV_DISPLAY);
 
 	/* do we have a root window property _DRA_TALK_SERVER ? */
@@ -82,8 +80,8 @@ static Talk_state_t check_mode(Xv_window owner, Atom tsrv)
 	 * or similar with the following command:
 	 * xprop -root -format _DRA_TALK_SERVER 32a -set _DRA_TALK_SERVER ATOM
 	 */
-	succ = XGetWindowProperty(dpy, root, tsrv, 0L, 100L, FALSE,
-				XA_ATOM, &acttype, &format, &len, &rest,
+	succ = XGetWindowProperty(dpy, DefaultRootWindow(dpy), tsrv, 0L, 100L,
+				FALSE, XA_ATOM, &acttype, &format, &len, &rest,
 				(unsigned char **)&data);
 	if (succ == Success && acttype == XA_ATOM && format == 32) {
 		XFree(data);
@@ -227,7 +225,6 @@ static void cleanup_root_prop(Talk self, Atom bad_atom)
 {
 	Talk_private *priv = TALKPRIV(self);
 	Xv_window win = xv_get(self, XV_OWNER);
-	Window root = xv_get(xv_get(win, XV_ROOT), XV_XID);
 	Display *dpy = (Display *)xv_get(win, XV_DISPLAY);
 	int format, succ;
 	unsigned long len, rest;
@@ -238,8 +235,8 @@ static void cleanup_root_prop(Talk self, Atom bad_atom)
 	 * 'delete' flag of XGetWindowProperty, so, a second reader will get
 	 * nothing and therefore will not get in our way.
 	 */
-	succ = XGetWindowProperty(dpy, root, priv->talksrv, 0L, 100L, TRUE,
-				XA_ATOM, &acttype, &format, &len, &rest,
+	succ = XGetWindowProperty(dpy, DefaultRootWindow(dpy), priv->talksrv, 0L,
+				100L, TRUE, XA_ATOM, &acttype, &format, &len, &rest,
 				(unsigned char **)&data);
 	if (succ == Success && acttype == XA_ATOM && format == 32) {
 		unsigned long i;
@@ -248,8 +245,8 @@ static void cleanup_root_prop(Talk self, Atom bad_atom)
 			if (data[i] == bad_atom) {
 				++i;
 				for (; i < len; i++) data[i-1] = data[i];
-				XChangeProperty(dpy, root, priv->talksrv, XA_ATOM, 32,
-						PropModeReplace, (unsigned char *)data, 
+				XChangeProperty(dpy, DefaultRootWindow(dpy), priv->talksrv,
+						XA_ATOM, 32, PropModeReplace, (unsigned char *)data, 
 						(int)len - 1);
 				XFree(data);
 				return;
@@ -281,6 +278,8 @@ static int note_convert(Selection_owner sel_own, Atom *type, Xv_opaque *data,
 								unsigned long *length, int *format)
 {
 	Talk_private *priv = (Talk_private *)xv_get(sel_own, TALK_KEY);
+	Xv_window win = xv_get(sel_own, XV_OWNER);
+	Xv_server srv = XV_SERVER_FROM_WINDOW(win);
 
 	if (*type == xv_get(sel_own, SEL_RANK)) {
 		Sel_prop_info *info;
@@ -302,8 +301,6 @@ static int note_convert(Selection_owner sel_own, Atom *type, Xv_opaque *data,
 	if (*type == priv->targets) {
 		static Atom tgts[5];
 		int i = 0;
-		Xv_window win = xv_get(sel_own, XV_OWNER);
-		Xv_server srv = XV_SERVER_FROM_WINDOW(win);
 
 		tgts[i++] = xv_get(sel_own, SEL_RANK);
 		tgts[i++] = priv->targets;
@@ -315,6 +312,17 @@ static int note_convert(Selection_owner sel_own, Atom *type, Xv_opaque *data,
 		*format = 32;
 		return TRUE;
 	}
+	if (*type == xv_get(srv, SERVER_ATOM, "_SUN_SELECTION_END")) {
+		/* a new server has been started - we should "reconnect" */
+		SERVERTRACE((300, "%s: init reconnect\n", __FUNCTION__));
+		xv_set(sel_own, SEL_OWN, FALSE, NULL);
+
+		*data = XV_NULL;
+		*length = 0;
+		*format = 8;
+		return TRUE;
+	}
+	/* old - remove this in the near future (2026-12-12) */
 	if (*type == priv->regist) {
 		/* a new server has been started - we should "reconnect" */
 		SERVERTRACE((300, "%s: init reconnect\n", __FUNCTION__));
@@ -335,7 +343,6 @@ static void trigger_decentral(Talk t, int bufsize, const char *msg,
 	Talk_private *priv = TALKPRIV(t);
 	Xv_window win = xv_get(t, XV_OWNER);
 	Xv_server srv = XV_SERVER_FROM_WINDOW(win);
-	Window root = xv_get(xv_get(win, XV_ROOT), XV_XID);
 	Display *dpy = (Display *)xv_get(srv, XV_DISPLAY);
 	int format, succ;
 	unsigned long i, len, rest;
@@ -343,8 +350,8 @@ static void trigger_decentral(Talk t, int bufsize, const char *msg,
 	struct utsname u;
 
 	uname(&u);
-	succ = XGetWindowProperty(dpy, root, priv->talksrv, 0L, 100L, FALSE,
-				XA_ATOM, &acttype, &format, &len, &rest,
+	succ = XGetWindowProperty(dpy, DefaultRootWindow(dpy), priv->talksrv, 0L,
+				100L, FALSE, XA_ATOM, &acttype, &format, &len, &rest,
 				(unsigned char **)&talklist);
 	if (succ == Success && acttype == XA_ATOM && format == 32) {
 		for (i = 0; i < len; i++) {
@@ -365,35 +372,28 @@ static void trigger_decentral(Talk t, int bufsize, const char *msg,
 	if (countptr) *countptr = -1;
 }
 
-static void initialize_decentral(Talk self, Talk_private *priv)
+static void client_done(Selection_owner sel_own, Xv_opaque buf, Atom target)
 {
-	Xv_window win;
-	Xv_server srv;
-	Window root;
-	Display *dpy;
-	struct utsname u;
-	char buf[100];
-	Atom sel_atom;
+	Talk_private *priv = (Talk_private *)xv_get(sel_own, TALK_KEY);
+	Xv_window win = xv_get(sel_own, XV_OWNER);
+	Xv_server srv = XV_SERVER_FROM_WINDOW(win);
 
-	priv->state = decentral;
-	xv_set(self, SEL_REPLY_PROC, decentral_reply, NULL);
-	win = xv_get(self, XV_OWNER);
-	srv = XV_SERVER_FROM_WINDOW(win);
-	root = xv_get(xv_get(win, XV_ROOT), XV_XID);
-	dpy = (Display *)xv_get(srv, XV_DISPLAY);
-	uname(&u);
-	sprintf(buf, "_DRATALK%s%d", u.nodename, getpid());
-	sel_atom = xv_get(srv, SERVER_ATOM, buf);
-	priv->regist = sel_atom; /* to recognize myself (hsrdtfgklherst) */
-	priv->selown = xv_create(win, SELECTION_OWNER,
-				TALK_KEY, priv,
-				SEL_RANK, sel_atom,
-				SEL_CONVERT_PROC, note_convert,
-				SEL_OWN, TRUE,
-				NULL);
-
-	XChangeProperty(dpy, root, priv->talksrv, XA_ATOM, 32,
-					PropModeAppend, (unsigned char *)&sel_atom, 1);
+	if (target == xv_get(sel_own, SEL_RANK)) {
+		if (buf) xv_free(buf);
+	}
+	else if (target == xv_get(srv, SERVER_ATOM, "_SUN_SELECTION_END")) {
+		SERVERTRACE((200, "%s: preparing for reconnect\n", __FUNCTION__));
+		priv->state = initialized;
+		priv->not_yet_installed = priv->installed;
+		priv->installed = NULL;
+	}
+	/* old - remove this in the near future (2026-12-12) */
+	else if (target == priv->regist) {
+		SERVERTRACE((200, "%s: preparing for reconnect\n", __FUNCTION__));
+		priv->state = initialized;
+		priv->not_yet_installed = priv->installed;
+		priv->installed = NULL;
+	}
 }
 
 static void install_pattern(Talk_private *priv, char *patt)
@@ -416,7 +416,7 @@ static void install_pattern(Talk_private *priv, char *patt)
 			SEL_PROP_DATA, buf,
 			NULL);
 
-	SERVERTRACE((200, "%s: in stall pattern '%s'\n", __FUNCTION__, patt));
+	SERVERTRACE((200, "%s: install pattern '%s'\n", __FUNCTION__, patt));
 	xv_get(self, SEL_DATA, &len, &format);
 	if (len == SEL_ERROR) {
 		if (! priv->silent) {
@@ -445,20 +445,6 @@ static pattern_t install_pending(Talk_private *priv, pattern_t p)
 	return NULL;
 }
 
-static void client_done(Selection_owner sel_own, Xv_opaque buf, Atom target)
-{
-	Talk_private *priv = (Talk_private *)xv_get(sel_own, TALK_KEY);
-	if (target == xv_get(sel_own, SEL_RANK)) {
-		if (buf) xv_free(buf);
-	}
-	else if (target == priv->regist) {
-		SERVERTRACE((200, "%s: preparing for reconnect\n", __FUNCTION__));
-		priv->state = initialized;
-		priv->not_yet_installed = priv->installed;
-		priv->installed = NULL;
-	}
-}
-
 static void client_lose(Selection_owner sel_own)
 {
 	Talk_private *priv = (Talk_private *)xv_get(sel_own, TALK_KEY);
@@ -476,15 +462,46 @@ static void client_lose(Selection_owner sel_own)
 	 */
 	xtime = xv_sel_get_last_event_time(srv, dpy, xid, TRUE);
 	server_set_timestamp(srv, &tv, xtime);
-	if (register_with_server(TALKPUB(priv), priv, &tv)) {
+	if (do_register(TALKPUB(priv), priv, &tv)) {
 		SERVERTRACE((200, "%s installing patterns\n", __FUNCTION__));
 		priv->not_yet_installed = install_pending(priv,
 										priv->not_yet_installed);
 	}
 	else {
-		SERVERTRACE((200, "%s: register_with_server failed - WHAT NOW?\n",
+		SERVERTRACE((200, "%s: do_register failed - WHAT NOW?\n",
 								__FUNCTION__));
 	}
+}
+
+static void initialize_decentral(Talk self, Talk_private *priv)
+{
+	Xv_window win;
+	Xv_server srv;
+	Display *dpy;
+	struct utsname u;
+	char buf[100];
+	Atom sel_atom;
+
+	priv->state = decentral;
+	xv_set(self, SEL_REPLY_PROC, decentral_reply, NULL);
+	win = xv_get(self, XV_OWNER);
+	srv = XV_SERVER_FROM_WINDOW(win);
+	dpy = (Display *)xv_get(srv, XV_DISPLAY);
+	uname(&u);
+	sprintf(buf, "_DRATALK%s%d", u.nodename, getpid());
+	sel_atom = xv_get(srv, SERVER_ATOM, buf);
+	priv->regist = sel_atom; /* to recognize myself (hsrdtfgklherst) */
+	priv->selown = xv_create(win, SELECTION_OWNER,
+				TALK_KEY, priv,
+				SEL_RANK, sel_atom,
+				SEL_CONVERT_PROC, note_convert,
+				SEL_DONE_PROC, client_done,
+				SEL_LOSE_PROC, client_lose,
+				SEL_OWN, TRUE,
+				NULL);
+
+	XChangeProperty(dpy, DefaultRootWindow(dpy), priv->talksrv, XA_ATOM, 32,
+					PropModeAppend, (unsigned char *)&sel_atom, 1);
 }
 
 static void client_reply(Talk self, Atom target, Atom type,
@@ -494,6 +511,7 @@ static void client_reply(Talk self, Atom target, Atom type,
 
 	if (length == SEL_ERROR) {
 		priv->last_error = *((int *)value);
+		SERVERTRACE((200, "%s error = %d\n", __FUNCTION__, priv->last_error));
 		return;
 	}
 
@@ -512,22 +530,7 @@ static void client_reply(Talk self, Atom target, Atom type,
 	if (value) xv_free(value);
 }
 
-static Notify_value note_try_again(Talk self, int unused);
-
-static void try_again(Talk self)
-{
-	Talk_private *priv = TALKPRIV(self);
-	struct itimerval timer;
-
-	timer.it_value.tv_sec = priv->try_again_time;
-	timer.it_value.tv_usec = 0;
-	timer.it_interval.tv_sec = 0;
-	timer.it_interval.tv_usec = 0;
-	notify_set_itimer_func(self, note_try_again, ITIMER_REAL, &timer, NULL);
-}
-
-static int register_with_server(Talk self, Talk_private *priv,
-									struct timeval *tv)
+static int do_register(Talk self, Talk_private *priv, struct timeval *tv)
 {
 	Atom *data;
 	unsigned long length;
@@ -540,8 +543,9 @@ static int register_with_server(Talk self, Talk_private *priv,
 			NULL);
 	data = (Atom *)xv_get(self, SEL_DATA, &length, &format);
 	if (length == SEL_ERROR) {
-		SERVERTRACE((200, "%s: fmt=%d, will try_again\n", __FUNCTION__, format));
-		try_again(self);
+		SERVERTRACE((200, "%s: registration failed, trying decentral\n",
+							__FUNCTION__));
+		initialize_decentral(self, priv);
 		return FALSE;
 	}
 
@@ -587,38 +591,16 @@ static void initialize_by_mode(Talk_private *priv)
 	if (! priv->not_yet_installed) return;
 	SERVERTRACE((200, "%s\n", __FUNCTION__));
 
-	switch (check_mode(xv_get(self, XV_OWNER), priv->talksrv)) {
-		case server_based:
-			SERVERTRACE((200, "%s: server mode\n", __FUNCTION__));
-			register_with_server(self, priv, NULL);
+	do_register(self, priv, NULL);
+	xv_set(self, SEL_REPLY_PROC, client_reply, NULL);
 
-			xv_set(self, SEL_REPLY_PROC, client_reply, NULL);
-			/* now deal with not yet installed patterns */
-			priv->not_yet_installed = install_pending(priv,
+	if (priv->state == server_based) {
+		SERVERTRACE((200, "%s: server mode\n", __FUNCTION__));
+
+		/* now deal with not yet installed patterns */
+		priv->not_yet_installed = install_pending(priv,
 									priv->not_yet_installed);
-			break;
-
-		case decentral:
-			initialize_decentral(self, priv);
-			break;
-
-		default:
-			/* we don't know yet... */
-			try_again(self);
 	}
-}
-
-static Notify_value note_try_again(Talk self, int unused)
-{
-	Talk_private *priv = TALKPRIV(self);
-
-	SERVERTRACE((200, "%s\n", __FUNCTION__));
-
-	notify_set_itimer_func(self, NOTIFY_TIMER_FUNC_NULL, ITIMER_REAL,
-									NULL, NULL);
-	priv->try_again_time = (int)((priv->try_again_time * 11) / 6);
-	initialize_by_mode(priv);
-	return NOTIFY_DONE;
 }
 
 static int talk_init(Xv_window owner, Xv_opaque slf, Attr_avlist avlist, int *u)
@@ -654,7 +636,7 @@ static int talk_init(Xv_window owner, Xv_opaque slf, Attr_avlist avlist, int *u)
 		if (xv_get(srv, TALK_KEY)) {
 			xv_error(slf,
 				ERROR_PKG, TALK,
-				ERROR_STRING, "Already anotified TALK instance in this process",
+				ERROR_STRING, "Already a notified TALK instance in this process",
 				ERROR_SEVERITY, ERROR_RECOVERABLE,
 				NULL);
 			return XV_ERROR;
