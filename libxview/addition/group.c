@@ -26,7 +26,7 @@
  * 2550 Garcia Avenue
  * Mountain View, California  94043
 
-char group_c_sccsid[] = "@(#)group.c 2.28 92/08/03 Copyright 1991 Sun Microsystems RCS: $Id: group.c,v 4.3 2026/10/23 13:23:03 dra Exp $";
+char group_c_sccsid[] = "@(#)group.c 2.28 92/08/03 Copyright 1991 Sun Microsystems RCS: $Id: group.c,v 4.4 2026/12/26 07:20:22 dra Exp $";
  */
 
 /*
@@ -35,7 +35,7 @@ char group_c_sccsid[] = "@(#)group.c 2.28 92/08/03 Copyright 1991 Sun Microsyste
 
 #include <xview/group.h>
 
-char group_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: group.c,v 4.3 2026/10/23 13:23:03 dra Exp $";
+char group_c_sccsid[] = "@(#) %M% V%I% %E% %U% $Id: group.c,v 4.4 2026/12/26 07:20:22 dra Exp $";
 
 typedef struct {
 	Xv_object public_self;
@@ -270,48 +270,46 @@ static void layout_row(Group_private *priv)
 	Xv_opaque cur;
 	Xv_opaque prev;
 
-	switch (priv->row_alignment)
-	{
-	case GROUP_TOP_EDGES:
-		base_y = xv_get(priv->members[0], XV_Y);
-		break;
-
-	case GROUP_HORIZONTAL_CENTERS:
-		base_y = xv_get(priv->members[0], XV_Y) + 
-			xv_get(priv->members[0], XV_HEIGHT)/2;
-		break;
-
-	case GROUP_BOTTOM_EDGES:
-		base_y = xv_get(priv->members[0], XV_Y) + 
-			xv_get(priv->members[0], XV_HEIGHT);
-		break;
-	}
-
-	for (i = 1; priv->members[i]; i++)
-	{
-		cur = priv->members[i];
-		prev = priv->members[i-1];
-
-		switch (priv->row_alignment)
-		{
+	switch (priv->row_alignment) {
 		case GROUP_TOP_EDGES:
-			new_y = base_y;
+			base_y = xv_get(priv->members[0], XV_Y);
 			break;
 
 		case GROUP_HORIZONTAL_CENTERS:
-			new_y = base_y - xv_get(cur, XV_HEIGHT)/2;
+			base_y = xv_get(priv->members[0], XV_Y) +
+					xv_get(priv->members[0], XV_HEIGHT) / 2;
 			break;
 
 		case GROUP_BOTTOM_EDGES:
-			new_y = base_y - xv_get(cur, XV_HEIGHT);
+			base_y = xv_get(priv->members[0], XV_Y) +
+					xv_get(priv->members[0], XV_HEIGHT);
 			break;
+	}
+
+	for (i = 1; priv->members[i]; i++) {
+		cur = priv->members[i];
+		prev = priv->members[i - 1];
+
+		switch (priv->row_alignment) {
+			case GROUP_TOP_EDGES:
+				new_y = base_y;
+				break;
+
+			case GROUP_HORIZONTAL_CENTERS:
+				new_y = base_y - xv_get(cur, XV_HEIGHT) / 2;
+				break;
+
+			case GROUP_BOTTOM_EDGES:
+				new_y = base_y - xv_get(cur, XV_HEIGHT);
+				break;
 		}
 
-		xv_set(cur, XV_X, xv_get(prev, XV_X) +
-				  xv_get(prev, XV_WIDTH) +
-				  priv->hspacing,
-			    XV_Y, new_y,
-			    NULL);
+		xv_set(cur,
+			XV_X, (int)xv_get(prev, XV_X)
+					+ (int)xv_get(prev, XV_WIDTH)
+					+ priv->hspacing,
+			XV_Y, new_y,
+			NULL);
 	}
 }
 
@@ -326,63 +324,60 @@ static void layout_col(Group_private *priv)
 	Xv_opaque cur;
 	Xv_opaque prev;
 
-	switch (priv->col_alignment)
-	{
-	case GROUP_LEFT_EDGES:
-		base_x = xv_get(priv->members[0], XV_X);
-		break;
-
-	case GROUP_LABELS:
-		base_x = xv_get(priv->members[0], PANEL_VALUE_X);
-		break;
-
-	case GROUP_VERTICAL_CENTERS:
-		base_x = xv_get(priv->members[0], XV_X) + 
-			xv_get(priv->members[0], XV_WIDTH)/2;
-		break;
-
-	case GROUP_RIGHT_EDGES:
-		base_x = xv_get(priv->members[0], XV_X) + 
-			xv_get(priv->members[0], XV_WIDTH);
-		break;
-	}
-
-	for (i = 1; priv->members[i]; i++)
-	{
-		cur = priv->members[i];
-		prev = priv->members[i-1];
-
-		switch (priv->col_alignment)
-		{
+	switch (priv->col_alignment) {
 		case GROUP_LEFT_EDGES:
+			base_x = xv_get(priv->members[0], XV_X);
+			break;
+
 		case GROUP_LABELS:
-			new_x = base_x;
+			base_x = xv_get(priv->members[0], PANEL_VALUE_X);
 			break;
 
 		case GROUP_VERTICAL_CENTERS:
-			new_x = base_x - xv_get(cur, XV_WIDTH)/2;
+			base_x = xv_get(priv->members[0], XV_X) +
+					xv_get(priv->members[0], XV_WIDTH) / 2;
 			break;
 
 		case GROUP_RIGHT_EDGES:
-			new_x = base_x - xv_get(cur, XV_WIDTH);
+			base_x = xv_get(priv->members[0], XV_X) +
+					xv_get(priv->members[0], XV_WIDTH);
 			break;
+	}
+
+	for (i = 1; priv->members[i]; i++) {
+		cur = priv->members[i];
+		prev = priv->members[i - 1];
+
+		switch (priv->col_alignment) {
+			case GROUP_LEFT_EDGES:
+			case GROUP_LABELS:
+				new_x = base_x;
+				break;
+
+			case GROUP_VERTICAL_CENTERS:
+				new_x = base_x - xv_get(cur, XV_WIDTH) / 2;
+				break;
+
+			case GROUP_RIGHT_EDGES:
+				new_x = base_x - xv_get(cur, XV_WIDTH);
+				break;
 		}
 
-		if (priv->col_alignment == GROUP_LABELS)
-		{
-			xv_set(cur, PANEL_VALUE_X, new_x,
-			       XV_Y, xv_get(prev, XV_Y) +
-			       xv_get(prev, XV_HEIGHT) +
-			       priv->vspacing,
-			       NULL);
+		if (priv->col_alignment == GROUP_LABELS) {
+			xv_set(cur,
+					PANEL_VALUE_X, new_x,
+					XV_Y, (int)xv_get(prev, XV_Y)
+							+ (int)xv_get(prev, XV_HEIGHT)
+							+ priv->vspacing,
+					NULL);
 		}
-		else
-		{
-			xv_set(cur, XV_X, new_x,
-			       XV_Y, xv_get(prev, XV_Y) +
-			       xv_get(prev, XV_HEIGHT) +
-			       priv->vspacing,
-			       NULL);
+		else {
+			xv_set(cur,
+					XV_X, new_x,
+					XV_Y, (int)xv_get(prev, XV_Y)
+							+ (int)xv_get(prev, XV_HEIGHT)
+							+ priv->vspacing,
+					NULL);
 		}
 	}
 }
