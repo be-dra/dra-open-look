@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.73 2026/12/20 18:26:51 dra Exp $ ";
+static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.74 2026/12/26 18:38:33 dra Exp $ ";
 #endif
 #endif
 
@@ -256,6 +256,29 @@ static int contact_dsdm(Dnd_info *dnd)
 		xv_free(dnd->siteRects);
 		dnd->siteRects = NULL;
 	}
+
+	/* A little history: our first "integration of Xdnd into XViewDnD" only
+	 * had the _SUN_DRAGDROP_SITE_RECTS request which reported all the
+	 * _SUN_DRAGDROP_INTEREST rectangles.
+	 * So, we had to run through all those translate coordinates to  find
+	 * out about XdndAware windows....
+	 * I wanted to get rid of those many many round trips....
+	 * So, I enabled the DSDM part of my olwm to recognize also XdndnAware
+	 * toplevel windows and report them as if they were _SUN_DRAGDROP_INTEREST
+	 * rectangles (with special flag values to distinguish them: see
+	 * DND_XDND_AWARE).
+	 *
+	 * BUT - we had to make sure that olwm and the dragging client understand
+	 * each other. So - we tell olwm that we can handle XdndAware rectangles
+	 * by performing a MULTIPLE request for _DRA_DRAGDROP_XDND_AWARE and
+	 * _SUN_DRAGDROP_SITE_RECTS. [[ A non xdnd aware xview application would
+	 * request only _SUN_DRAGDROP_SITE_RECTS. ]]
+	 * When olwm has a positive answer on both selection requests, we know
+	 * the we get everything including XdndAware windows - no translate
+	 * coordinates etc will be necessary....
+	 * If olwm rejects the _DRA_DRAGDROP_XDND_AWARE, it shows that we have to
+	 * take care of XdndAware ourselves.
+	 */
 
 	/* must be a multiple request! */
 	xv_set(selreq, 
