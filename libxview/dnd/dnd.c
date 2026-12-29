@@ -1,6 +1,6 @@
 #ifndef lint
 #ifdef sccs
-static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.74 2026/12/26 18:38:33 dra Exp $ ";
+static char     sccsid[] = "@(#)dnd.c 1.30 93/06/28 DRA: $Id: dnd.c,v 4.75 2026/12/28 18:43:30 dra Exp $ ";
 #endif
 #endif
 
@@ -263,7 +263,7 @@ static int contact_dsdm(Dnd_info *dnd)
 	 * So, we had to run through all those translate coordinates to  find
 	 * out about XdndAware windows....
 	 * I wanted to get rid of those many many round trips....
-	 * So, I enabled the DSDM part of my olwm to recognize also XdndnAware
+	 * So, I enabled the DSDM part of my olwm to recognize also XdndAware
 	 * toplevel windows and report them as if they were _SUN_DRAGDROP_INTEREST
 	 * rectangles (with special flag values to distinguish them: see
 	 * DND_XDND_AWARE).
@@ -274,7 +274,7 @@ static int contact_dsdm(Dnd_info *dnd)
 	 * _SUN_DRAGDROP_SITE_RECTS. [[ A non xdnd aware xview application would
 	 * request only _SUN_DRAGDROP_SITE_RECTS. ]]
 	 * When olwm has a positive answer on both selection requests, we know
-	 * the we get everything including XdndAware windows - no translate
+	 * that we get everything including XdndAware windows - no translate
 	 * coordinates etc will be necessary....
 	 * If olwm rejects the _DRA_DRAGDROP_XDND_AWARE, it shows that we have to
 	 * take care of XdndAware ourselves.
